@@ -80,6 +80,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Mapping
 
+from core.tools.file_functions import resolve_project_path
 from core.IRS.irs_parser import Interface
 from core.tools.general import import_modules, resolve_module_name, validated_opcode, validated_unitcode
 from core.annotations import Namespace, OpCode, UnitCode
@@ -489,7 +490,7 @@ def _parse_dds_qos_file(data: Mapping[str, Any]) -> Path:
     """The QoS file must exist at load, not at start: a missing file is a
     config error, and `create()` is where config errors surface."""
     raw = _lookup(data, *DDS_QOS_FILE_KEYS)
-    path = DEFAULT_QOS_FILE if raw is None else Path(str(raw)).resolve()
+    path = DEFAULT_QOS_FILE if raw is None else resolve_project_path(raw)
     if not path.is_file():
         source = "config['qos_file']" if raw is not None else "the default QoS file (DEFAULT_QOS_FILE)"
         raise FileNotFoundError(f"{source} not found: {path}")
