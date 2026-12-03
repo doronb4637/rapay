@@ -54,19 +54,17 @@ function HeaderBlock({ title, doc, unitCode, opCode, length, children }) {
         </div>
       </div>
 
-      <dl className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-800 pt-2.5">
-        <HeaderStat label="unitCode" value={hex(unitCode, 2)} title={hexTitle(unitCode, 'unitCode')} />
-        {/* A DDS route key is a topic name, and its CDR size is Connext's
-            business, so a DDS message shows neither opCode nor length. */}
-        <HeaderStat
-          label={typeof opCode === 'string' ? 'topic' : 'opCode'}
-          value={hex(opCode)}
-          title={hexTitle(opCode, 'opCode')}
-        />
-        {length !== null && (
-          <HeaderStat label="length" value={`${length} B`} title="Payload size, excluding core's framing header" />
-        )}
-      </dl>
+      {/* A DDS route key is a topic name, already the title; a DDS unit has no
+          unit code and its CDR size is Connext's business -- nothing to show. */}
+      {typeof opCode !== 'string' && (
+        <dl className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-800 pt-2.5">
+          <HeaderStat label="unitCode" value={hex(unitCode, 2)} title={hexTitle(unitCode, 'unitCode')} />
+          <HeaderStat label="opCode" value={hex(opCode)} title={hexTitle(opCode, 'opCode')} />
+          {length !== null && (
+            <HeaderStat label="length" value={`${length} B`} title="Payload size, excluding core's framing header" />
+          )}
+        </dl>
+      )}
 
       {children && <div className="mt-2.5 border-t border-slate-800 pt-2.5">{children}</div>}
     </div>
@@ -189,7 +187,6 @@ function ComposeForm({
   // The destination is chosen in the Messages panel, because it selects which
   // messages exist at all -- see MessagesTable's docstring.
   const unitName = destination ?? '';
-  const peer = peers.find((entry) => entry.name === unitName) ?? null;
 
   // Every payload change is mirrored into the caller's draft store, which
   // outlives this component. This form is remounted whenever the route changes
@@ -273,27 +270,7 @@ function ComposeForm({
                     unitCode={schema.unit_code}
                     opCode={opCode}
                     length={length}
-                  >
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                      {/* Read-only: the destination is picked in the Messages
-                          panel, where it also decides which messages exist. */}
-                      <HeaderFact
-                        label="Destination"
-                        value={peer ? `${peer.name} · ${hex(peer.unit_code, 2)}` : unitName || '—'}
-                        title={peer ? hexTitle(peer.unit_code, `${peer.name} unitCode`) : undefined}
-                      />
-                      {schema.namespace && (
-                        <HeaderFact
-                          label={schema.byte_view === false ? 'DDS' : 'IRS'}
-                          value={schema.byte_view === false
-                            ? schema.namespace.split(/[\\/]/).pop()
-                            : schema.namespace.split('.').slice(-2).join('.')}
-                          title={schema.namespace}
-                          className="text-slate-400"
-                        />
-                      )}
-                    </div>
-                  </HeaderBlock>
+                  />
 
                   {ruler}
 

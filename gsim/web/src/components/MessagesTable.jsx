@@ -175,12 +175,13 @@ export default function MessagesTable({
                         </span>
                       );
                     })()}
-                    {/* Hex is the form every IRS document and every log row
-                        uses; the decimal is a rare lookup, so it waits in the
-                        tooltip rather than doubling the width of every row. */}
-                    <Badge tone={isActive ? 'sky' : 'slate'}>
-                      <span title={hexTitle(message.op_code, 'opCode')}>{message.op_code_hex}</span>
-                    </Badge>
+                    {/* Hex in the badge, decimal in the tooltip. A DDS topic name
+                        is already the row's title, so it gets no badge. */}
+                    {typeof message.op_code !== 'string' && (
+                      <Badge tone={isActive ? 'sky' : 'slate'}>
+                        <span title={hexTitle(message.op_code, 'opCode')}>{message.op_code_hex}</span>
+                      </Badge>
+                    )}
                     <Send
                       size={12}
                       className={cx(

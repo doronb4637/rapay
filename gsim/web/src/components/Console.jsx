@@ -413,9 +413,12 @@ function LogRow({
 
       {entry.error && <TriangleAlert size={11} className="shrink-0 text-rose-400" />}
 
-      <Badge tone={tone} className="shrink-0">
-        {entry.op_code_hex}
-      </Badge>
+      {/* A DDS topic name already reads as the message name; only an opcode needs a badge. */}
+      {typeof entry.op_code !== 'string' && (
+        <Badge tone={tone} className="shrink-0">
+          {entry.op_code_hex}
+        </Badge>
+      )}
 
       <IconButton
         icon={EyeOff}
