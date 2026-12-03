@@ -312,7 +312,8 @@ it:
 | TCP client | `open_connection` succeeds | its read loop ends |
 | UDP client | `_do_start` -- `remote_addr` is known up front | unit disconnect |
 | UDP server | the first inbound datagram (`_remember_peer`) | unit disconnect |
-| Multicast / DDS | `_do_start` -- group joined / entities built | unit disconnect |
+| Multicast | `_do_start` -- group joined | unit disconnect |
+| DDS | every topic shared with the unit is matched by discovery (`_refresh_peers`) | a shared topic loses a match (peer closed / lease expired) |
 
 `_mark_unit_connected()` / `_mark_unit_disconnected()` are idempotent, run on
 the loop thread, and are the single trigger for the echo lifecycle (§6) and
@@ -340,6 +341,14 @@ than the number of configured units -- raise `ValueError` immediately, in the
 caller's own thread, rather than becoming a wait that quietly expires.
 `CompositeUnit` forwards the call to each member in turn against one shared
 deadline, so a composite is "connected" only once both of its directions are.
+
+On DDS, "connected" means discovery has finished for that unit's topics, so
+`wait_for_connected_units` is the way to avoid losing the first samples. It is
+counted, not identified: a topic's writer must have matched as many readers as
+the Interface lists subscribers (its reader, as many writers as publishers),
+because DDS endpoints carry no unit name. A topic shared with two peers
+therefore holds both back until both are up. With BEST_EFFORT QoS our writer
+matching a reader does not guarantee the reverse match yet; RELIABLE closes it.
 
 ## 5d. Class-based handlers (`UnitHandler`)
 

@@ -58,6 +58,7 @@ Modular, JSON-configured connection library (TCP, UDP, Multicast, RTI Connext DD
 - `_active_units` tracks live peers (distinct from configured units). `_mark_unit_connected`/`_mark_unit_disconnected` are idempotent and are the only things that arm/disarm echo or fire `on_connect`.
 - `on_connect` does not fire retroactively; callers registering on an already-connected unit must handle that themselves.
 - DDS has no per-unit transport: `_do_disconnect_unit` closes nothing and echo is rejected on DDS configs.
+- A DDS peer is connected once every topic it shares with us is matched, by count (`DdsConnection._refresh_peers`, driven by match listeners); a topic shared with several peers waits for all of them.
 - Every transition calls `_notify_state_change()`, which swaps in a fresh `asyncio.Event` rather than clearing the old one.
 - `wait_for_connected_units` raises `ValueError` for unknown names or counts above what is configured.
 

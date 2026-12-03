@@ -20,6 +20,9 @@ everything else follows from that:
     sending unit is read off the SAMPLE (`A_sourceID.A_systemId` is its unit
     code), falling back to the Interface when it lists exactly one publisher of
     the topic.
+  * Connected peers. A peer unit is connected once DDS discovery has matched
+    every topic it shares with this unit (see `_refresh_peers`), so
+    `wait_for_connected_units` waits out discovery.
   * Lifecycle. `participant.close()` closes every topic, writer and reader the
     participant contains. The one ordering that is ours to get right is
     stopping the read loops before it (see `_close_entities`).
@@ -54,7 +57,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import Any
+from typing import Any, Callable
 
 from .dds_config import DEFAULT_LICENSE_FILE, DdsUnitConfig, TopicDirection, TopicSpec
 
@@ -86,14 +89,44 @@ SOURCE_PATH = f"{SOURCE_ID_FIELD}.{SYSTEM_ID_FIELD}"
 _live_connections = 0
 
 
+class _WriterMatchListener(dds.NoOpDataWriterListener):
+    """Hands every publication-matched change to the loop thread; RTI calls
+    listeners on its own threads."""
+
+    def __init__(self, on_change: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_change = on_change
+
+    def on_publication_matched(self, writer: Any, status: Any) -> None:
+        self._on_change()
+
+
+class _ReaderMatchListener(dds.NoOpDataReaderListener):
+    """`_WriterMatchListener` for subscription-matched changes."""
+
+    def __init__(self, on_change: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_change = on_change
+
+    def on_subscription_matched(self, reader: Any, status: Any) -> None:
+        self._on_change()
+
+
 class DdsConnection(Connection):
     """
     One DomainParticipant on one domain, with a DataWriter / DataReader for
     exactly the topics this unit's DdsUnit publishes / subscribes.
 
-    Peers are marked connected at `_do_start`: DDS discovery is asynchronous and
-    peer-driven, so there is no handshake to wait on and no per-unit transport
-    whose loss could be observed. Liveliness is DDS's own concern.
+    A peer unit is connected once discovery has matched every topic it shares
+    with us -- counted, not identified: a topic is matched when its writer has
+    at least as many matched readers as the Interface lists subscribers (and its
+    reader as many writers as publishers). DDS endpoints carry no unit name, so
+    a topic shared with A and B holds both back until both are up. A peer that
+    leaves (liveliness lease expiry) drops the count and disconnects the unit;
+    rematching fires `on_connect` again.
+
+    With BEST_EFFORT, our writer matching a reader does not mean that reader
+    has matched our writer yet (discovery is asymmetric); RELIABLE closes it.
     """
 
     def __init__(self, config: ConnectionConfig) -> None:
@@ -117,6 +150,14 @@ class DdsConnection(Connection):
         # handed to `CompositeUnit` as a sender.
         self.can_send = any(spec.publishes for spec in self._dds.topics)
         self.can_receive = any(spec.subscribes for spec in self._dds.topics)
+
+        # Per topic: the matches its writer and reader need. Publishing AND subscribing
+        # a topic adds one, because our own writer always matches our own reader.
+        self._expected_matches: dict[str, tuple[int, int]] = {
+            spec.name: (len(spec.subscribers) + spec.subscribes, len(spec.publishers) + spec.publishes)
+            for spec in self._dds.topics}
+        self._match_listeners = (_WriterMatchListener(self._wake_refresh_peers),
+                                 _ReaderMatchListener(self._wake_refresh_peers))
 
         # In the caller's thread, so a bad QoS file/profile fails create(), not start().
         self._qos_provider: dds.QosProvider = self._load_qos_provider()
@@ -350,8 +391,31 @@ class DdsConnection(Connection):
             "DDS unit %s joined domain %d: %d writer(s) %s, %d reader(s) %s",
             self._dds.unit, self._dds.domain_id, len(self._writers), list(self._writers),
             len(self._readers), list(self._readers))
+        # Units sharing no topic connect now; the rest as their match listeners fire.
+        self._refresh_peers()
+
+    def _wake_refresh_peers(self) -> None:
+        """Called on an RTI thread by a match listener."""
+        self._loop_thread.loop.call_soon_threadsafe(self._refresh_peers)
+
+    def _topic_matched(self, name: str) -> bool:
+        """Whether `name`'s writer and reader each have every match the Interface implies."""
+        writer_needs, reader_needs = self._expected_matches[name]
+        writer, reader = self._writers.get(name), self._readers.get(name)
+        if writer is not None and writer.publication_matched_status.current_count < writer_needs:
+            return False
+        return reader is None or reader.subscription_matched_status.current_count >= reader_needs
+
+    def _refresh_peers(self) -> None:
+        """Mark each peer unit connected iff every topic it shares with us is matched."""
+        if self._participant is None:
+            return  # a listener call that raced close()
+        matched = {spec.name: self._topic_matched(spec.name) for spec in self._dds.topics}
         for unit in self.config.unit_names:
-            self._mark_unit_connected(unit)
+            if all(matched[spec.name] for spec in self._dds.topics if unit in self._speakers(spec)):
+                self._mark_unit_connected(unit)
+            else:
+                self._mark_unit_disconnected(unit)
 
     def _create_entities(self, participant: dds.DomainParticipant, spec: TopicSpec) -> None:
         """
@@ -360,13 +424,17 @@ class DdsConnection(Connection):
         this is where a Python class becomes half of a wire contract.
         """
         topic = dds.Topic(participant, spec.name, spec.sample_type, qos=self._qos_for("topic", spec.name))
+        writer_listener, reader_listener = self._match_listeners
+        # Listeners go in at construction, so no match made before set_listener is missed.
         if spec.publishes:
             self._writers[spec.name] = dds.DataWriter(
-                participant.implicit_publisher, topic, self._qos_for("datawriter", spec.name))
+                participant.implicit_publisher, topic, self._qos_for("datawriter", spec.name),
+                writer_listener, dds.StatusMask.PUBLICATION_MATCHED)
             logger.info("DDS unit %s: DataWriter on %r", self._dds.unit, spec.name)
         if spec.subscribes:
             reader = dds.DataReader(
-                participant.implicit_subscriber, topic, self._qos_for("datareader", spec.name))
+                participant.implicit_subscriber, topic, self._qos_for("datareader", spec.name),
+                reader_listener, dds.StatusMask.SUBSCRIPTION_MATCHED)
             self._readers[spec.name] = reader
             self._read_tasks.append(self._track(self._read_loop(spec, reader)))
             logger.info("DDS unit %s: DataReader on %r", self._dds.unit, spec.name)

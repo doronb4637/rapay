@@ -25,6 +25,7 @@ import subprocess
 import sys
 import textwrap
 import threading
+import types
 from pathlib import Path
 
 import pytest
@@ -43,7 +44,7 @@ from core.DDS import DdsUnit, register_idl_folder  # noqa: E402
 # The Interface first: it registers pyIdl/, whose rtiddsgen files import each other by bare name.
 import core.DDS.Interfaces.example_interface  # noqa: E402, F401
 import core.DDS.pyIdl.example_common as example_common  # noqa: E402
-from core.DDS.pyIdl.example_topics import SourceId, Status, Track  # noqa: E402
+from core.DDS.pyIdl.example_topics import SensorReport, SourceId, Status, Track  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 #: Dotted, spelled like this file's own topic import: the two must be one module.
@@ -769,3 +770,97 @@ def test_two_units_talk_over_a_real_domain(manager):
         Status, timeout=15,
         trigger_function=lambda: control.send_message(Status(healthy=False, message="degraded")))
     assert status.message == "degraded" and status.A_sourceID.A_systemId == CONTROL_CODE
+
+
+# --------------------------------------------------------------------------- #
+# Connected peers: discovery matches, counted per topic
+# --------------------------------------------------------------------------- #
+class MatchedEndpoint:
+    """Stands in for a DataWriter/DataReader: only its matched count is read."""
+
+    def __init__(self, count: int = 0) -> None:
+        status = types.SimpleNamespace(current_count=count)
+        self.publication_matched_status = self.subscription_matched_status = status
+
+    def set(self, count: int) -> None:
+        self.publication_matched_status.current_count = count
+
+
+def with_endpoints(connection: DdsConnection, writers: dict, readers: dict) -> DdsConnection:
+    """Install fake entities keyed by topic class, as a started connection would have."""
+    connection._participant = object()  # "started", without a domain
+    name = lambda cls: connection.config.dds.topic_for(cls).name  # noqa: E731
+    connection._writers.update({name(cls): endpoint for cls, endpoint in writers.items()})
+    connection._readers.update({name(cls): endpoint for cls, endpoint in readers.items()})
+    return connection
+
+
+def refresh(connection: DdsConnection) -> set:
+    async def fire() -> None:
+        connection._refresh_peers()
+    connection._loop_thread.await_coroutine(fire())
+    return connection.active_units
+
+
+def test_a_peer_is_connected_only_once_every_shared_topic_is_matched():
+    track, report, status = MatchedEndpoint(), MatchedEndpoint(), MatchedEndpoint()
+    sensor = with_endpoints(build(SENSOR), {Track: track, SensorReport: report}, {Status: status})
+    assert refresh(sensor) == set()
+    track.set(1)
+    status.set(1)
+    assert refresh(sensor) == set(), "SensorReport is not matched yet"
+    report.set(1)
+    assert refresh(sensor) == {CONTROL}
+
+
+def test_a_lost_match_disconnects_the_peer():
+    track, report, status = MatchedEndpoint(1), MatchedEndpoint(1), MatchedEndpoint(1)
+    sensor = with_endpoints(build(SENSOR), {Track: track, SensorReport: report}, {Status: status})
+    assert refresh(sensor) == {CONTROL}
+    status.set(0)
+    assert refresh(sensor) == set()
+
+
+def test_a_topic_with_two_publishers_needs_both(tmp_path):
+    """Counted, not identified: B's Track reader waits for A and C alike."""
+    b = build("B", write_interface(tmp_path, THREE_UNITS))
+    track, status = MatchedEndpoint(1), MatchedEndpoint(1)
+    with_endpoints(b, {}, {Track: track, Status: status})
+    assert refresh(b) == set(), "one Track writer matched, two are listed"
+    track.set(2)
+    assert refresh(b) == {"A", "C"}
+
+
+def test_publishing_and_subscribing_a_topic_counts_our_own_match(tmp_path):
+    a = build("A", write_interface(tmp_path, """\
+        A = DdsUnit(unitCode=1, publish=(Track,), subscribe=(Track,))
+        B = DdsUnit(unitCode=2, publish=(Track,), subscribe=(Track,))
+        """))
+    writer, reader = MatchedEndpoint(1), MatchedEndpoint(1)
+    with_endpoints(a, {Track: writer}, {Track: reader})
+    assert refresh(a) == set(), "a match of one is only our own writer and reader"
+    writer.set(2)
+    reader.set(2)
+    assert refresh(a) == {"B"}
+
+
+def test_a_peer_is_not_connected_before_start():
+    assert build(SENSOR).active_units == set()
+
+
+@requires_license
+def test_wait_for_connected_units_waits_for_discovery(manager):
+    sensor = manager.create("sensor", dds_config(SENSOR, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    control = manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    sensor.start()
+    assert sensor.wait_for_connected_units(CONTROL, timeout=1) is False, "no peer is up yet"
+    control.start()
+    assert sensor.wait_for_connected_units(CONTROL, timeout=15) is True
+    assert control.wait_for_connected_units(SENSOR, timeout=15) is True
+    control.close()
+    assert sensor.wait_for_connected_units(0, timeout=1) is True
+    for _ in range(150):
+        if not sensor.active_units:
+            break
+        threading.Event().wait(0.1)
+    assert sensor.active_units == set(), "a peer that closes is unmatched and disconnected"

@@ -19,7 +19,7 @@ the whole contract `core.connections.dds_config` reads:
 """
 from core.DDS import DdsUnit, register_idl_folder
 register_idl_folder("..pyIdl", __package__)
-from ..pyIdl.example_topics import SensorReport, Status, Track  # noqa: E402
+from ..pyIdl.example_topics import SensorReport, Status, Track
 
 SYSTEM = "ExampleSystem"
 
