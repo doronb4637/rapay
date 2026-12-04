@@ -52,7 +52,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - Clearing is server-side (`DELETE /api/logs/{direction}`), never resets `seq`, and the clicking client clears from the response. `App.refillLogs()` also runs on every reconnect snapshot.
 - A connection's NAME is its identifier: unique (enforced in `runtime.create/replace`), URL-safe per `CONNECTION_NAME_PATTERN`, `import` reserved. Renaming changes identity.
 - Edit is delete-then-recreate (`runtime.replace()`), so logs, behaviours and filters do not survive. A rename onto an existing name is refused before anything is torn down.
-- `start()` installs handlers before `unit.start()`, so `handlers_installed` is tracked separately from `running` and cleared in `stop()`.
+- `start()` installs handlers before `unit.start()`, so `handlers_installed` is tracked separately from `running`. Core's `close()` keeps callbacks, so `stop()` releases them explicitly (`_remove_handlers`).
 - `unit.start()` can block indefinitely (core retries refused TCP connects forever). `runtime.start()` runs it on a background thread and waits `CONNECT_GRACE_SECONDS`; otherwise `record.connecting` is set and the result arrives as a `connection.state` event.
 - `record.start_token` (bumped by `start`, `stop`, `delete`) lets `_finish_start` detect a superseded attempt and close a connection that came up after the user stopped it. Core cannot cancel the retry loop.
 - `connecting` is separate from `running`; only the UI lights both and tints `connecting` amber.
@@ -92,6 +92,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - `FieldRenderer.jsx` is recursive and composes via `value` + `onChange(next)`, so form state is already the payload dict. Design tokens live only in `components/ui.jsx`.
 - Light mode is the single `:root[data-theme='light']` block in `styles.css`. Any accent class at a colour step that block does not define silently falls through to Tailwind's value, so check contrast.
 - Console auto-scroll keys on the newest entry's `seq`, never on `entries.length`, and the scroller sets `overflow-anchor: none`.
+- `scalarError`/`countInvalid` (`lib/schema.js`) flag a bad number as it is typed and disable Send and Behaviour; unparseable text is held as `NaN`. The server still validates every payload.
 - Growable arrays are capped by `maxArrayItems` (`lib/schema.js`) to what the sibling counter can hold. Compose drafts live in a ref `Map` in `App` so they survive remounts.
 - `ContextMenu` dismisses by containment check, not capture-phase racing. Test UI actions with real `mousedown -> mouseup -> click`, not `element.click()`.
 

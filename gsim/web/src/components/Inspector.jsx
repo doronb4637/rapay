@@ -17,15 +17,16 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle, ArrowDownLeft, ArrowUpRight, FileJson, Loader2, MousePointerClick,
+  AlertCircle, ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp, FileJson, Loader2, MousePointerClick,
   Repeat, RotateCcw, Send,
 } from 'lucide-react';
 import { FieldFocus, FieldList } from './FieldRenderer';
 import ByteRuler from './ByteRuler';
-import { Badge, Button, EmptyState, Panel, PanelHeader, cx } from './ui';
-import { defaultPayload } from '../lib/schema';
+import { Badge, Button, EmptyState, IconButton, Panel, PanelHeader, cx } from './ui';
+import { countInvalid, defaultPayload } from '../lib/schema';
 import { encodePayload } from '../lib/bytes';
 import { formatTime, hex, hexTitle } from '../lib/format';
+import { readPref, writePref } from '../lib/prefs';
 import { api } from '../api';
 
 /**
@@ -103,6 +104,7 @@ function HeaderFact({ label, value, title, className }) {
  */
 function ByteScope({ schema, payload, children }) {
   const [activePath, setActivePath] = useState(null);
+  const [open, setOpen] = useState(() => readPref('byteView', true));
   // A DDS topic travels as CDR, not as the IRS layout `encodePayload`
   // mirrors, so it gets no byte view rather than a wrong one.
   const byteView = schema.byte_view !== false;
@@ -112,12 +114,15 @@ function ByteScope({ schema, payload, children }) {
   );
   const focus = useMemo(() => ({ activePath, setActivePath }), [activePath]);
 
-  // The ruler is handed BACK to the caller rather than placed here, because
-  // where it belongs differs by mode and it has to sit under the message
-  // header either way -- a provider that also decided layout would force the
-  // header below it.
-  const ruler = byteView && (
-    <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-2.5">
+  const toggle = () => {
+    writePref('byteView', !open);
+    setOpen(!open);
+  };
+
+  // Both are handed back for the caller to place: the ruler docks between the
+  // scrolling fields and the footer, the toggle sits inside that footer.
+  const ruler = byteView && open && (
+    <div className="shrink-0 border-t border-slate-800 bg-slate-950/40 px-3 py-2">
       <ByteRuler
         bytes={bytes}
         leaves={leaves}
@@ -126,10 +131,19 @@ function ByteScope({ schema, payload, children }) {
       />
     </div>
   );
+  const rulerToggle = byteView && (
+    <IconButton
+      icon={open ? ChevronDown : ChevronUp}
+      title={open ? 'Hide buffer preview' : 'Show buffer preview'}
+      aria-expanded={open}
+      onClick={toggle}
+      className="ml-auto"
+    />
+  );
 
   return (
     <FieldFocus.Provider value={focus}>
-      {children({ length: bytes ? bytes.length : null, ruler })}
+      {children({ length: bytes ? bytes.length : null, ruler, rulerToggle })}
     </FieldFocus.Provider>
   );
 }
@@ -252,18 +266,18 @@ function ComposeForm({
     );
   }
 
+  const invalid = countInvalid({ kind: 'struct', fields: schema.fields }, payload);
+
   return (
     <Panel className="min-w-0 flex-1">
-      <PanelHeader title="Compose" icon={FileJson} rank="workspace">
-        <Badge tone="sky">{hex(opCode)}</Badge>
-      </PanelHeader>
+      <PanelHeader title="Compose" icon={FileJson} rank="workspace" />
 
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <div className="mx-auto flex max-w-3xl flex-col gap-2.5">
-            <ByteScope schema={schema} payload={payload}>
-              {({ length, ruler }) => (
-                <>
+        <ByteScope schema={schema} payload={payload}>
+          {({ length, ruler, rulerToggle }) => (
+            <>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                <div className="flex flex-col gap-2.5">
                   <HeaderBlock
                     title={schema.name}
                     doc={schema.doc}
@@ -272,65 +286,68 @@ function ComposeForm({
                     length={length}
                   />
 
-                  {ruler}
-
                   <div className="flex flex-col rounded-lg border border-slate-800 bg-slate-900/60 p-2">
                     <FieldList fields={schema.fields} value={payload} onChange={setPayload} />
                   </div>
-                </>
-              )}
-            </ByteScope>
 
-            {error && (
-              <div className="flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
-                <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-                <pre className="min-w-0 whitespace-pre-wrap font-mono text-[11px] text-rose-300">
-                  {error}
-                </pre>
+                  {error && (
+                    <div className="flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
+                      <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
+                      <pre className="min-w-0 whitespace-pre-wrap font-mono text-[11px] text-rose-300">
+                        {error}
+                      </pre>
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-        </div>
 
-        {/* Wraps, because at a narrow window the row used to break the Send
-            button's own label onto two lines. */}
-        <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-800 bg-slate-900 px-3 py-2">
-          {/* Left of Send: sending automatically is a variation on sending,
-              and it carries the payload currently in this form. */}
-          <Button
-            icon={Repeat}
-            disabled={!unitName}
-            onClick={() => onBehaviour?.({ opCode, payload, messageName: schema.name })}
-            className={cx(behaviour?.active && '!border-emerald-700 !text-emerald-300')}
-          >
-            Behaviour
-            {behaviour && (
-              <span className="ml-0.5 font-mono text-[10px] opacity-70">
-                {behaviour.interval}s
-              </span>
-            )}
-          </Button>
-          {/* "Send", not "Send Message": the panel is already called Compose
-              and the message is named at the top of it. */}
-          <Button
-            type="submit"
-            variant="primary"
-            icon={busy ? Loader2 : Send}
-            disabled={busy || !unitName}
-            className={cx('whitespace-nowrap', busy && '[&_svg]:animate-spin')}
-          >
-            {busy ? 'Sending…' : 'Send'}
-          </Button>
-          <Button icon={RotateCcw} onClick={() => setPayload(defaultPayload(schema))}>
-            Reset
-          </Button>
-          {flash && (
-            <span className="ml-1 text-[11px] font-medium text-emerald-400">Sent ✓</span>
+              {ruler}
+
+              {/* Wraps, because at a narrow window the row used to break the
+                  Send button's own label onto two lines. */}
+              <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-800 bg-slate-900 px-3 py-2">
+                {/* Left of Send: sending automatically is a variation on sending,
+                    and it carries the payload currently in this form. */}
+                <Button
+                  icon={Repeat}
+                  disabled={!unitName || invalid > 0}
+                  onClick={() => onBehaviour?.({ opCode, payload, messageName: schema.name })}
+                  className={cx(behaviour?.active && '!border-emerald-700 !text-emerald-300')}
+                >
+                  Behaviour
+                  {behaviour && (
+                    <span className="ml-0.5 font-mono text-[10px] opacity-70">
+                      {behaviour.interval}s
+                    </span>
+                  )}
+                </Button>
+                {/* "Send", not "Send Message": the panel is already called Compose
+                    and the message is named at the top of it. */}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  icon={busy ? Loader2 : Send}
+                  disabled={busy || !unitName || invalid > 0}
+                  className={cx('whitespace-nowrap', busy && '[&_svg]:animate-spin')}
+                >
+                  {busy ? 'Sending…' : 'Send'}
+                </Button>
+                <Button icon={RotateCcw} onClick={() => setPayload(defaultPayload(schema))}>
+                  Reset
+                </Button>
+                {flash && (
+                  <span className="ml-1 text-[11px] font-medium text-emerald-400">Sent ✓</span>
+                )}
+                {invalid > 0 && (
+                  <span className="ml-1 text-[11px] font-medium text-rose-400">
+                    {invalid === 1 ? '1 invalid field' : `${invalid} invalid fields`}
+                  </span>
+                )}
+                {rulerToggle}
+              </footer>
+            </>
           )}
-          {/* The "empty fields send as 0" footnote that used to live here is
-              gone: the byte ruler shows those zeros, which is a better way of
-              saying it than a caption that never changes. */}
-        </footer>
+        </ByteScope>
       </form>
     </Panel>
   );
@@ -387,42 +404,45 @@ function LogDetails({ entry }) {
         </Badge>
       </PanelHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        <div className="mx-auto flex max-w-3xl flex-col gap-2.5">
-          {entry.error && (
-            <div className="flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
-              <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-              <span className="font-mono text-[11px] text-rose-300">{entry.error}</span>
-            </div>
-          )}
+      {entry.error && (
+        <div className="m-3 mb-0 flex shrink-0 items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
+          <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
+          <span className="font-mono text-[11px] text-rose-300">{entry.error}</span>
+        </div>
+      )}
 
-          {schema && entry.payload ? (
-            <ByteScope schema={schema} payload={entry.payload}>
-              {({ length, ruler }) => (
-                <>
-                  {header(length)}
-                  {ruler}
-                  <div className="flex flex-col rounded-lg border border-slate-800 bg-slate-900/60 p-2">
-                    <FieldList
-                      fields={schema.fields}
-                      value={entry.payload}
-                      onChange={() => {}}
-                      readOnly
-                    />
-                  </div>
-                </>
-              )}
-            </ByteScope>
-          ) : (
+      {schema && entry.payload ? (
+        <ByteScope schema={schema} payload={entry.payload}>
+          {({ length, ruler, rulerToggle }) => (
             <>
-              {header(null)}
-              <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3 font-mono text-[11px] text-slate-300">
-                {JSON.stringify(entry.payload, null, 2)}
-              </pre>
+              <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+                {header(length)}
+                <div className="shrink-0 rounded-lg border border-slate-800 bg-slate-900/60 p-2">
+                  <FieldList
+                    fields={schema.fields}
+                    value={entry.payload}
+                    onChange={() => {}}
+                    readOnly
+                  />
+                </div>
+              </div>
+              {ruler}
+              {rulerToggle && (
+                <footer className="flex shrink-0 items-center border-t border-slate-800 bg-slate-900 px-3 py-2">
+                  {rulerToggle}
+                </footer>
+              )}
             </>
           )}
+        </ByteScope>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+          {header(null)}
+          <pre className="shrink-0 overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3 font-mono text-[11px] text-slate-300">
+            {JSON.stringify(entry.payload, null, 2)}
+          </pre>
         </div>
-      </div>
+      )}
     </Panel>
   );
 }

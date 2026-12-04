@@ -25,7 +25,9 @@
 import React from 'react';
 import { Braces, Hash, List, Plus, ToggleLeft, Trash2 } from 'lucide-react';
 import { Badge, Field, FieldRow, IconButton, Input, Select, ValueCell, cx } from './ui';
-import { counterSource, controlChars, defaultFor, derivedCounters, maxArrayItems } from '../lib/schema';
+import {
+  counterSource, controlChars, defaultFor, derivedCounters, maxArrayItems, scalarError,
+} from '../lib/schema';
 
 /**
  * Which field the byte ruler is currently lighting, and how to change it.
@@ -117,17 +119,17 @@ function Group({ icon: Icon, name, type, meta, depth, tone = 'slate', children, 
 
   if (depth > 0) {
     return (
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="typed flex min-w-0 flex-col gap-1">
         <div
           className={cx(
-            'flex items-center gap-2 border-b pb-1',
+            'typed-head flex items-center gap-2 border-b pb-1',
             tone === 'sky' ? 'border-sky-900/40' : 'border-slate-800/70',
           )}
         >
           {badge}
           {Icon && <Icon size={11} className={cx('shrink-0', iconTone)} />}
-          {name && <span className="truncate text-[11px] font-semibold text-slate-300">{name}</span>}
-          {type && <Badge tone="slate">{type}</Badge>}
+          {name && <span className="truncate text-[11px] font-semibold text-slate-300 @4xl:text-[13px]">{name}</span>}
+          {type && <Badge tone="slate" className="type-tag">{type}</Badge>}
           {meta && <span className="truncate text-[10px] text-slate-500">{meta}</span>}
           <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
         </div>
@@ -146,15 +148,15 @@ function Group({ icon: Icon, name, type, meta, depth, tone = 'slate', children, 
   return (
     <div
       className={cx(
-        'rounded-lg border',
+        'typed rounded-lg border',
         tone === 'sky' ? 'border-sky-900/50 bg-sky-950/20' : 'border-slate-700/70 bg-slate-900/40',
       )}
     >
-      <div className="flex items-center gap-2 border-b border-slate-800/80 px-2.5 py-1">
+      <div className="typed-head flex items-center gap-2 border-b border-slate-800/80 px-2.5 py-1">
         {badge}
         {Icon && <Icon size={12} className={cx('shrink-0', iconTone)} />}
-        {name && <span className="truncate text-[11px] font-semibold text-slate-200">{name}</span>}
-        {type && <Badge tone="slate">{type}</Badge>}
+        {name && <span className="truncate text-[11px] font-semibold text-slate-200 @4xl:text-[13px]">{name}</span>}
+        {type && <Badge tone="slate" className="type-tag">{type}</Badge>}
         {meta && <span className="truncate text-[10px] text-slate-500">{meta}</span>}
         <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
       </div>
@@ -187,8 +189,41 @@ function hexFor(node, value) {
   return `0x${Math.trunc(unsigned).toString(16).toUpperCase().padStart(digits, '0')}`;
 }
 
+/** Text size and padding of every control inside a `FieldRow`. */
+const ROW_CONTROL = '!px-2 !py-1 @4xl:!py-1.5 @4xl:text-sm';
+
+/** A number input that says what is wrong with its value as it is typed. */
+function NumberInput({ node, value, onChange, className, ...rest }) {
+  const error = scalarError(node, value);
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <Input
+        type="number"
+        value={Number.isNaN(value) ? '' : value ?? ''}
+        min={node.min}
+        max={node.max}
+        step={node.numeric === 'float' ? 'any' : 1}
+        placeholder="0"
+        aria-invalid={error !== null}
+        className={cx(
+          className,
+          error && '!border-rose-400 focus:!ring-rose-400/40',
+        )}
+        {...rest}
+        // Not onChange: React skips it when blank becomes "-", since both
+        // read back as ''.
+        onInput={(event) => {
+          const { value: raw, validity } = event.target;
+          if (validity.badInput) onChange(NaN);
+          else onChange(raw === '' ? '' : Number(raw));
+        }}
+      />
+      {error && <span role="alert" className="text-[10px] text-rose-400">{error}</span>}
+    </div>
+  );
+}
+
 function ScalarField({ node, value, onChange, readOnly, hint, path = [] }) {
-  const isFloat = node.numeric === 'float';
   const type = node.dtype ?? (node.bits ? `${node.bits} bit` : undefined);
   const { active, rowProps, focusProps } = useFieldFocus(path);
   const id = `f-${path.join('-') || node.name}`;
@@ -210,23 +245,13 @@ function ScalarField({ node, value, onChange, readOnly, hint, path = [] }) {
           title={type}
         />
       ) : (
-        <Input
+        <NumberInput
           id={id}
-          type="number"
-          value={value ?? ''}
-          min={node.min}
-          max={node.max}
-          step={isFloat ? 'any' : 1}
-          placeholder="0"
-          className="!px-2 !py-1 text-right"
+          node={node}
+          value={value}
+          onChange={onChange}
+          className={ROW_CONTROL}
           {...focusProps}
-          onChange={(event) => {
-            const raw = event.target.value;
-            // Blank stays blank so a field can be cleared; the server fills
-            // absent/blank values with 0 at send time.
-            if (raw === '') return onChange('');
-            onChange(isFloat ? parseFloat(raw) : parseInt(raw, 10));
-          }}
         />
       )}
     </FieldRow>
@@ -256,7 +281,7 @@ function StringField({ node, value, onChange, readOnly, path = [] }) {
           value={value ?? ''}
           maxLength={node.max_length}
           placeholder="—"
-          className="!px-2 !py-1 !font-sans"
+          className={cx(ROW_CONTROL, '!font-sans')}
           {...focusProps}
           onChange={(event) => onChange(event.target.value)}
         />
@@ -365,7 +390,7 @@ function EnumField({ node, value, onChange, readOnly, path = [] }) {
         <Select
           id={id}
           value={resolved}
-          className="!px-2 !py-1"
+          className={ROW_CONTROL}
           {...focusProps}
           onChange={(event) => onChange(enumChoice(event.target.value))}
         >
@@ -460,12 +485,8 @@ export function FieldList({ fields, value, onChange, readOnly, depth = 0, path =
      a section of its own (struct, array, bitfield) breaks the run and spans the
      full width.
 
-     One column of label-and-control rows across a 768px card left a canyon
-     between every label and its input, and still ran the message down the page
-     one field at a time. Two columns close the gap AND halve the height, using
-     width the panel already had. `@container` rather than a viewport breakpoint
-     because the workspace is resizable now: what matters is how wide THIS card
-     is, not the window.
+     `@container` rather than a viewport breakpoint because the workspace is
+     resizable: what matters is how wide THIS card is, not the window.
 
      Runs are grouped rather than every field being a grid cell, because a
      struct dropped into a two-column grid would either be squeezed into half
@@ -483,7 +504,7 @@ export function FieldList({ fields, value, onChange, readOnly, depth = 0, path =
     <div className="@container flex flex-col">
       {runs.map((run, index) =>
         run.leaf ? (
-          <div key={index} className="grid grid-cols-1 gap-x-5 @md:grid-cols-2">
+          <div key={index} className="grid grid-cols-1 gap-x-5 @2xl:grid-cols-2 @7xl:grid-cols-3">
             {run.fields.map(renderOne)}
           </div>
         ) : (
@@ -513,7 +534,7 @@ function BitFieldGroup({ node, value, onChange, readOnly, depth, indexBadge, ext
       actions={extraActions}
     >
       <div className="@container">
-        <div className="grid grid-cols-1 gap-x-5 @md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-5 @2xl:grid-cols-2 @7xl:grid-cols-3">
           {node.bits.map((bit) => (
             <FieldRenderer
               key={bit.name}
@@ -558,7 +579,7 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
   const removeItem = (index) => onChange(items.filter((_, i) => i !== index));
   const setItem = (index, next) => onChange(items.map((item, i) => (i === index ? next : item)));
 
-  const meta =
+  const limit =
     node.length === 'counted'
       ? `counted by ${node.count_field}${maxItems !== null ? ` · max ${maxItems}` : ''}`
       : node.sequence
@@ -566,6 +587,8 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
         : node.length === 'dynamic'
           ? `fills remaining frame${maxItems !== null ? ` · max ${maxItems}` : ''}`
           : `fixed ${node.size}`;
+  // The count stays visible here because the type badge only shows on hover.
+  const meta = growable || readOnly ? `${items.length} ${items.length === 1 ? 'item' : 'items'} · ${limit}` : limit;
 
   return (
     <Group
@@ -708,7 +731,6 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
  */
 function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, path = [] }) {
   const isEnum = node.kind === 'enum';
-  const isFloat = node.numeric === 'float';
   const resolved = React.useMemo(
     () => (isEnum ? resolveEnumValue(value, node.options) : value),
     [isEnum, value, node.options],
@@ -749,25 +771,14 @@ function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, pa
           ))}
         </select>
       ) : (
-        <input
-          type="number"
-          value={resolved ?? ''}
-          min={node.min}
-          max={node.max}
-          step={isFloat ? 'any' : 1}
-          placeholder="0"
+        <NumberInput
+          node={node}
+          value={value}
+          onChange={onChange}
           title={node.dtype}
+          className="tnum !px-1 !py-0.5 text-center @4xl:text-sm"
+          style={{ width: `${controlChars(node)}ch` }}
           {...focusProps}
-          onChange={(event) => {
-            const raw = event.target.value;
-            if (raw === '') return onChange('');
-            onChange(isFloat ? parseFloat(raw) : parseInt(raw, 10));
-          }}
-          className={cx(
-            'tnum w-12 rounded border border-slate-700 bg-slate-950/60 px-1 py-0.5 text-center font-mono text-[10px] text-slate-100',
-            'transition-colors hover:border-slate-600',
-            'focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/40',
-          )}
         />
       )}
       {onRemove && (

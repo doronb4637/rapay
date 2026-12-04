@@ -593,17 +593,9 @@ class GSimRuntime:
     def start(self, connection_name: str) -> ConnectionRecord:
         """Starts the connection, (re-)installing its receive handlers first.
 
-        `Connection.close()` clears every `handle_on_receive` registration as
-        part of its teardown (`core/connections/base.py` `_shutdown_all` --
-        "every standing callback is dropped"). Before this fix, GSim only
-        ever installed handlers once, in `create()`: stopping a connection
-        from the Sidebar and starting it again reconnected the transport
-        just fine but left it with no callbacks at all, so inbound messages
-        were silently discarded by core's own "no route owner -> drop"
-        dispatch rule -- reproduced end to end, the "Received" pane simply
-        never got an entry for anything sent afterward, and only fully
-        recreating the connection (Edit, or restarting GSim) fixed it,
-        because only `create()` used to call this.
+        `stop()` releases every handler, so each start registers the full set
+        again. That also restores receive callbacks core dropped when a unit
+        timed out on echo (`Connection._disconnect_unit`).
 
         Installed before `unit.start()`, matching the ordering `create()`
         always used: a reconnecting peer can have data waiting the instant
@@ -737,8 +729,9 @@ class GSimRuntime:
         # a bug here, it is the one thing `stop()` cannot do anything about
         # until that attempt itself finishes; see `_finish_start`.
         record.unit.close()
-        # `close()` drops every standing callback (core's `_shutdown_all`), so
-        # they are genuinely gone and the next start must put them back.
+        # `close()` keeps standing callbacks; left in place, the next start's
+        # registration would be refused as a duplicate.
+        self._remove_handlers(record)
         record.handlers_installed = False
         self._publish_state(record)
         return record
@@ -879,6 +872,14 @@ class GSimRuntime:
             record.unit.handle_on_connect(
                 self._make_connect_callback(record, unit_name), unit_name=unit_name)
         self._install_receive_handlers(record)
+
+    def _remove_handlers(self, record: ConnectionRecord) -> None:
+        """Release everything `_install_handlers` registered. Callbacks core
+        already dropped are skipped by core's `stop_on_*`."""
+        for unit_name in record.peers():
+            record.unit.stop_on_connect(unit_name)
+            for summary in record.incoming(unit_name):
+                record.unit.stop_on_receive(summary["op_code"], unit_name)
 
     def _make_connect_callback(self, record: ConnectionRecord,
                                unit_name: str) -> Callable[[str], None]:

@@ -4,7 +4,7 @@ Render the GSim badge to `gsim.ico` (window/taskbar icon) and `gsim.png`
 
 Pure stdlib on purpose: Pillow is not a dependency of this project, and adding
 one just to draw a handful of polygons would be a poor trade. This rasterises
-the same geometry as `web/src/components/Logo.jsx` (hex shield, broadcast arcs,
+the same geometry as `web/public/favicon.svg` (hex shield, broadcast arcs,
 isometric cube) with 3x supersampling.
 
 The .ico must be a REAL Windows icon container, not a renamed PNG. pywebview's

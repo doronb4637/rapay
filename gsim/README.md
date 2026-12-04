@@ -80,7 +80,7 @@ cd gsim/web && npm run build
 
 ### The byte ruler, and why the encoder is mirrored in the browser
 
-The Inspector shows the payload's actual bytes under the message header, with a
+The Inspector shows the payload's actual bytes docked above the footer, with a
 field's range lighting up as you point at it and the reverse. `web/src/lib/
 bytes.js` produces those bytes in the browser rather than asking the server for
 them, which needs justifying, because core is the only thing that actually

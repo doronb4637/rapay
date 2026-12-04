@@ -285,18 +285,12 @@ export function EmptyState({ icon: Icon, children }) {
 /* Dense field row                                                     */
 /* ------------------------------------------------------------------ */
 /**
- * Label on the left, control on the right, sized to what the value can hold.
+ * Label on the left, control on the right, both stretching with the column.
  *
- * `Field` above stacks its label over a full-width control, which is right for
- * the connection modal (long free text, paths, IP addresses) and wrong for a
- * message form, where almost every value is a small number with a known
- * ceiling. Rendering those the same way gave a `UInt8` the same ~900px box as a
- * `Double` and turned a seven-field message into something that scrolled while
- * holding seven zeros.
- *
- * `chars` comes from the schema (`controlChars` in lib/schema.js), so the width
- * is derived rather than guessed, and `1fr` on the label column means the two
- * sides still meet however long the field names are.
+ * `chars` (`controlChars` in lib/schema.js) is the narrowest the control may
+ * get. Text and padding step up once the enclosing `@container` is wide, so the
+ * form grows with the window. `type` shows only on hover or focus (`.type-tag`
+ * in styles.css).
  */
 export function FieldRow({
   label, type, hint, htmlFor, chars = 10, children, onPointerEnter, onPointerLeave, active,
@@ -305,15 +299,17 @@ export function FieldRow({
     <div
       onMouseEnter={onPointerEnter}
       onMouseLeave={onPointerLeave}
+      style={{ gridTemplateColumns: `minmax(0, 2fr) minmax(${chars}ch, 3fr)` }}
       className={cx(
-        'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-md px-1.5 py-[3px]',
+        'typed grid items-center gap-x-3 rounded-md px-1.5 py-[3px] @4xl:py-1.5',
         'transition-colors duration-75',
         active ? 'bg-sky-500/10' : 'hover:bg-slate-800/40',
       )}
     >
       <label
         htmlFor={htmlFor}
-        className="flex min-w-0 items-baseline gap-1.5 text-[11px] font-medium text-slate-300"
+        title={label}
+        className="typed-head flex min-w-0 items-baseline gap-1.5 text-[11px] font-medium text-slate-300 @4xl:text-[13px]"
       >
         {/* The field NAME is the thing that must survive a narrow column, so
             the type and hint beside it give up space several times faster --
@@ -321,7 +317,7 @@ export function FieldRow({
             "Track..." while its `QUALITYLEVEL` badge sat there intact. */}
         <span className="truncate">{label}</span>
         {type && (
-          <span className="shrink-[6] truncate font-mono text-[9px] uppercase text-slate-500">
+          <span className="type-tag shrink-[6] truncate font-mono text-[9px] uppercase text-slate-500 @4xl:text-[10px]">
             {type}
           </span>
         )}
@@ -329,9 +325,7 @@ export function FieldRow({
           <span className="shrink-[6] truncate text-[10px] font-normal text-slate-500">{hint}</span>
         )}
       </label>
-      <div style={{ width: `${chars}ch` }} className="min-w-0">
-        {children}
-      </div>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }
@@ -342,18 +336,18 @@ export function FieldRow({
  * Inspecting a received message used to render the compose form with
  * `disabled` on every control: greyed-out text boxes, and an enum that kept its
  * dropdown chevron -- an affordance promising something that could not happen.
- * A decode is a read-out, so it reads as one: right-aligned, tabular, with the
- * hex alongside because this is a hex protocol and that is the form the log
+ * A decode is a read-out, so it reads as one: tabular, with the hex
+ * alongside because this is a hex protocol and that is the form the log
  * rows and the IRS documents both use.
  */
 export function ValueCell({ text, hex: hexText, title }) {
   return (
     <div
       title={title}
-      className="flex items-baseline justify-end gap-2 truncate font-mono text-[11px] text-slate-100"
+      className="flex items-baseline gap-2 truncate px-2 font-mono text-[11px] text-slate-100 @4xl:text-[13px]"
     >
-      {hexText && <span className="shrink-0 text-[10px] text-slate-500">{hexText}</span>}
       <span className="tnum truncate">{text}</span>
+      {hexText && <span className="shrink-0 text-[10px] text-slate-500">{hexText}</span>}
     </div>
   );
 }

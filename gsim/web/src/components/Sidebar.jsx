@@ -54,7 +54,9 @@ export default function Sidebar({
         />
       </PanelHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+      {/* As tall as its rows, up to six: 6 x 44px rows + 5 x 2px gaps + 12px
+          padding. More than that scrolls. */}
+      <div className="max-h-[286px] min-h-0 overflow-y-auto p-1.5">
         {connections.length === 0 ? (
           <EmptyState icon={Cable}>
             No connections yet. Use <span className="text-slate-400">+</span> to create one.
@@ -93,7 +95,7 @@ export default function Sidebar({
                 <li
                   key={connection.name}
                   className={cx(
-                    'flex items-center gap-1 rounded-md pl-1 pr-2 transition-colors duration-100',
+                    'flex h-11 shrink-0 items-center gap-1 rounded-md pl-1 pr-2 transition-colors duration-100',
                     isSelected ? 'bg-slate-800 ring-1 ring-slate-700' : 'hover:bg-slate-800/60',
                   )}
                 >

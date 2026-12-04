@@ -141,19 +141,8 @@ export function payloadSize(fields, payload) {
 }
 
 /**
- * How many characters wide a field's input needs to be.
- *
- * Every scalar used to render full-width, one per row, whatever it could hold:
- * a `UInt8` bounded at 255 got the same ~900px box as a `Double`, so a
- * seven-field message scrolled while holding seven zeros. The schema already
- * says exactly how much room each value needs -- `max` gives the digit count
- * and `numeric` says whether a decimal point and exponent are possible -- so
- * the control can simply be that wide.
- *
- * Returned in `ch`, and deliberately generous: a value being typed can be
- * momentarily longer than the field's range allows (a leading minus, a pasted
- * number about to be trimmed), and a control that clips mid-edit is worse than
- * one with a little slack.
+ * The narrowest a field's input may get, in `ch`, from the digits its range
+ * needs. Inputs stretch past this when there is room.
  */
 export function controlChars(node) {
   if (node.kind === 'enum') return 16;
@@ -165,6 +154,45 @@ export function controlChars(node) {
   }
   if (typeof node.bits === 'number') return Math.max(6, String((1 << node.bits) - 1).length + 2);
   return 10;
+}
+
+/**
+ * Why a scalar's value cannot be sent, or `null` when it can. Blank is valid:
+ * the server sends it as 0. `NaN` is what the form stores for unparseable text.
+ */
+export function scalarError(node, value) {
+  if (value === '' || value === null || value === undefined) return null;
+  if (Number.isNaN(value)) return 'Not a number';
+  if (node.numeric === 'float') {
+    return node.byte_size === 4 && !Number.isFinite(Math.fround(value))
+      ? `Too large for ${node.dtype}`
+      : null;
+  }
+  if (!Number.isInteger(value)) return 'Whole numbers only';
+
+  // JS rounds a 64-bit max up by one, so the value equal to it is already over.
+  const exactMax = Number.isSafeInteger(node.max);
+  if (!exactMax && value === node.max) return `Too close to the ${node.dtype} limit to send exactly`;
+  if (value < node.min || value > node.max) {
+    return `Must be ${BigInt(node.min)} to ${exactMax ? node.max : BigInt(node.max) - 1n}`;
+  }
+  return null;
+}
+
+/** How many scalars anywhere in this node's value cannot be sent. */
+export function countInvalid(node, value) {
+  switch (node.kind) {
+    case 'scalar':
+      return scalarError(node, value) ? 1 : 0;
+    case 'struct':
+      return node.fields.reduce((sum, f) => sum + countInvalid(f, value?.[f.name]), 0);
+    case 'bitfield':
+      return node.bits.reduce((sum, b) => sum + countInvalid(b, value?.[b.name]), 0);
+    case 'array':
+      return (value ?? []).reduce((sum, item) => sum + countInvalid(node.item, item), 0);
+    default:
+      return 0;
+  }
 }
 
 /**

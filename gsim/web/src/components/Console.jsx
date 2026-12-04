@@ -26,12 +26,12 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Eye, EyeOff, ListFilter, Pause, Trash2, TriangleAlert } from 'lucide-react';
-import { Badge, EmptyState, IconButton, cx } from './ui';
+import { EmptyState, IconButton, cx } from './ui';
 import ContextMenu, { useContextMenu } from './ContextMenu';
 import { formatDelta, formatTime } from '../lib/format';
 
 export default function Console({
-  sent, received, selected, onSelect, onClear, filters = [], onOpenFilters, style,
+  sent, received, selected, onSelect, onClear, filters = [], onOpenFilters, showDeltas, style,
 }) {
   // Which entry the pointer is on, wherever it is. Shared across both panes so
   // one can dim against the other; held here because neither pane owns it.
@@ -48,6 +48,7 @@ export default function Console({
         onClear={onClear}
         hovered={hovered}
         onHover={setHovered}
+        showDeltas={showDeltas}
         className="min-h-0 flex-1 border-b border-slate-800"
       />
       <LogPane
@@ -59,6 +60,7 @@ export default function Console({
         onClear={onClear}
         hovered={hovered}
         onHover={setHovered}
+        showDeltas={showDeltas}
         // Received only. A filter drops messages before they are ever logged
         // (server-side, see core_gateway/filters.py) and nothing filters the
         // sent direction, so the Sent pane has nothing to report here.
@@ -89,7 +91,7 @@ function counterpartOf(entry, other) {
 
 function LogPane({
   title, direction, entries, selected, onSelect, onClear, className, hovered, onHover,
-  filters, onOpenFilters,
+  filters, onOpenFilters, showDeltas,
 }) {
   const [hidden, setHidden] = useState(() => new Set());
   const [follow, setFollow] = useState(true);
@@ -340,6 +342,7 @@ function LogPane({
                 // of the pane's width for something that changes twice a screen,
                 // and a change of owner now stands out instead of blending in.
                 showConnection={index === 0 || visible[index - 1].connection_name !== entry.connection_name}
+                showDelta={showDeltas}
                 delta={index === 0 ? null : formatDelta(entry.timestamp, visible[index - 1].timestamp)}
                 dimmed={pairing !== null && !counterpartOf(pairing, entry)}
                 onSelect={() => onSelect(entry)}
@@ -355,7 +358,7 @@ function LogPane({
 }
 
 function LogRow({
-  entry, tone, isSelected, showConnection, delta, dimmed, onSelect, onHover, onHide,
+  entry, tone, isSelected, showConnection, showDelta, delta, dimmed, onSelect, onHover, onHide,
 }) {
   const isSent = tone === 'sky';
 
@@ -387,10 +390,12 @@ function LogRow({
 
       {/* The gap to the row above, which is the number you want when you are
           checking that a 0.5s behaviour really fires at 0.5s, or watching an
-          echo timeout. An absolute clock cannot show it. */}
-      <span className="tnum w-12 shrink-0 text-right font-mono text-[9px] text-slate-600">
-        {delta ?? ''}
-      </span>
+          echo timeout. Toggled from the title bar. */}
+      {showDelta && (
+        <span className="tnum w-12 shrink-0 text-right font-mono text-[9px] text-slate-600">
+          {delta ?? ''}
+        </span>
+      )}
 
       {/* Which GSim connection owns this entry -- needed now the console spans
           every connection rather than just the selected one, but only worth
@@ -412,13 +417,6 @@ function LogRow({
       </span>
 
       {entry.error && <TriangleAlert size={11} className="shrink-0 text-rose-400" />}
-
-      {/* A DDS topic name already reads as the message name; only an opcode needs a badge. */}
-      {typeof entry.op_code !== 'string' && (
-        <Badge tone={tone} className="shrink-0">
-          {entry.op_code_hex}
-        </Badge>
-      )}
 
       <IconButton
         icon={EyeOff}

@@ -273,6 +273,11 @@
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-amber-400) 22%, transparent);
     }
 
+    /* A field's type name shows only while that field is hovered or edited. */
+    .typed:not(:hover, :focus-within) > .typed-head > .type-tag {
+        display: none;
+    }
+
     /* Digits that sit in a column -- log timestamps, deltas, byte offsets --
        must not jitter as their values change. */
     .tnum {

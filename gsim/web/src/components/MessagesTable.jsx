@@ -64,23 +64,24 @@ export default function MessagesTable({
       <PanelHeader title="Messages" icon={Inbox} count={messages.length} />
 
       <div className="shrink-0 space-y-1.5 px-2 py-1.5">
-        {/* Destination first: it selects WHICH layouts exist below. */}
-        <label className="flex items-center gap-1.5">
-          <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-slate-500">
-            To
-          </span>
-          <Select
-            value={destination ?? ''}
-            disabled={!connectionName || peers.length === 0}
-            onChange={(event) => onDestinationChange(event.target.value)}
-            className="!py-1 text-[11px]"
-          >
-            {peers.length === 0 && <option value="">—</option>}
-            {peers.map((peer) => (
-              <option key={peer.name} value={peer.name}>{peer.name}</option>
-            ))}
-          </Select>
-        </label>
+        {/* Destination first: it selects WHICH layouts exist below. With one
+            peer there is nothing to choose; App already selected it. */}
+        {peers.length > 1 && (
+          <label className="flex items-center gap-1.5">
+            <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-slate-500">
+              To
+            </span>
+            <Select
+              value={destination ?? ''}
+              onChange={(event) => onDestinationChange(event.target.value)}
+              className="!py-1 text-[11px]"
+            >
+              {peers.map((peer) => (
+                <option key={peer.name} value={peer.name}>{peer.name}</option>
+              ))}
+            </Select>
+          </label>
+        )}
 
         <div className="relative">
           <Search
@@ -182,13 +183,15 @@ export default function MessagesTable({
                         <span title={hexTitle(message.op_code, 'opCode')}>{message.op_code_hex}</span>
                       </Badge>
                     )}
-                    <Send
-                      size={12}
-                      className={cx(
-                        'shrink-0 text-sky-400 transition-opacity',
-                        isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-                      )}
-                    />
+                    {typeof message.op_code === 'string' && (
+                      <Send
+                        size={12}
+                        className={cx(
+                          'shrink-0 text-sky-400 transition-opacity',
+                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                        )}
+                      />
+                    )}
                   </button>
                 </li>
               );

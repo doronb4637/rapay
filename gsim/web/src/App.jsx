@@ -14,13 +14,12 @@
  * the moment they land.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Moon, Sun, Upload } from 'lucide-react';
+import { Download, Moon, Sun, Timer, Upload } from 'lucide-react';
 import { api, openEventStream } from './api';
 import { buildSessionExport, parseSessionImport } from './lib/sessionFile';
 import { applyTheme, initialTheme } from './lib/theme';
 import { clamp, readPref, writePref } from './lib/prefs';
 import FilePickerModal from './components/FilePickerModal';
-import Logo from './components/Logo';
 import Sidebar from './components/Sidebar';
 import MessagesTable from './components/MessagesTable';
 import Inspector from './components/Inspector';
@@ -150,6 +149,7 @@ export default function App() {
     clamp(readPref('rail.width', RAIL.initial), RAIL.min, RAIL.max));
   const [consoleWidth, setConsoleWidth] = useState(() =>
     clamp(readPref('console.width', CONSOLE.initial), CONSOLE.min, CONSOLE.max));
+  const [showDeltas, setShowDeltas] = useState(() => readPref('console.deltas', false));
   const [sessionFile, setSessionFile] = useState(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
@@ -166,12 +166,16 @@ export default function App() {
     writePref('console.width', value);
   };
 
+  const toggleDeltas = () => {
+    writePref('console.deltas', !showDeltas);
+    setShowDeltas(!showDeltas);
+  };
+
   const selected = connections.find((c) => c.name === selectedName) ?? null;
   const peers = selected?.peers ?? [];
-  // Exact counts, not samples. `active` (really firing) rather than `enabled`
+  // `active` (really firing) rather than `enabled`
   // (intended to), for the same reason the Behaviours panel uses it: a schedule
   // armed on a stopped connection is not traffic.
-  const runningCount = connections.filter((connection) => connection.running).length;
   const firingCount = behaviours.filter((behaviour) => behaviour.active).length;
 
   const refresh = useCallback(async () => {
@@ -443,11 +447,6 @@ export default function App() {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-slate-950">
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900 px-3">
-        <div className="flex shrink-0 items-center gap-2">
-          <Logo size={22} />
-          <span className="text-[13px] font-semibold tracking-tight text-slate-100">GSim</span>
-        </div>
-
         {/* Save/Load the whole session as one JSON file -- lives here, not in
             the Connections panel header, because that header is too narrow to
             reliably show both buttons without one landing under the Inspector
@@ -458,7 +457,6 @@ export default function App() {
             controls in the app and, as unlabelled glyphs behind tooltips, the
             two least legible. Rare and destructive is exactly the pair that
             should read as words. */}
-        <span className="mx-1 h-4 w-px shrink-0 bg-slate-800" />
         <Button
           icon={Download}
           title={connections.length ? 'Save connections to a file' : 'No connections to save'}
@@ -471,27 +469,17 @@ export default function App() {
           Load
         </Button>
 
-        {/* The middle used to be ~900px of nothing until a failure chip
-            appeared. It now stands for the session: the file it came from and
-            what is actually moving. Both are counted exactly rather than
-            sampled, so neither can overstate itself. */}
+        {/* The session file, and how many behaviours are sending right now. */}
         <div className="mx-2 flex min-w-0 flex-1 items-baseline gap-3 overflow-hidden">
           {sessionFile && (
             <span className="truncate font-mono text-[11px] text-slate-400" title={sessionFile}>
               {sessionFile}
             </span>
           )}
-          {connections.length > 0 && (
+          {firingCount > 0 && (
             <span className="shrink-0 whitespace-nowrap text-[10px] text-slate-500">
-              <span className="tnum text-slate-400">{runningCount}</span>
-              {` of ${connections.length} running`}
-              {firingCount > 0 && (
-                <>
-                  <span className="text-slate-700"> · </span>
-                  <span className="tnum text-emerald-400">{firingCount}</span>
-                  {firingCount === 1 ? ' behaviour firing' : ' behaviours firing'}
-                </>
-              )}
+              <span className="tnum text-emerald-400">{firingCount}</span>
+              {firingCount === 1 ? ' behaviour firing' : ' behaviours firing'}
             </span>
           )}
         </div>
@@ -523,6 +511,13 @@ export default function App() {
 
         <span className="mx-1 h-4 w-px shrink-0 bg-slate-800" />
         <IconButton
+          icon={Timer}
+          title={showDeltas ? 'Hide time between messages' : 'Show time between messages'}
+          aria-pressed={showDeltas}
+          onClick={toggleDeltas}
+          className={showDeltas ? '!text-sky-400' : undefined}
+        />
+        <IconButton
           id="theme-toggle-btn"
           icon={theme === 'light' ? Moon : Sun}
           title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
@@ -538,9 +533,9 @@ export default function App() {
           className="flex shrink-0 flex-col"
           style={{ width: `${railWidth}px` }}
         >
-          {/* Messages gets ~43% more height than Connections (1 : 1.43). */}
+          {/* Connections is as tall as its content; Messages takes the rest. */}
           <Sidebar
-            className="min-h-0 flex-[1] border-b border-slate-800"
+            className="max-h-[60%] border-b border-slate-800"
             connections={connections}
             selectedName={selectedName}
             onSelect={setSelectedName}
@@ -568,7 +563,7 @@ export default function App() {
             }
           />
           <MessagesTable
-            className="min-h-0 flex-[1.43]"
+            className="min-h-0 flex-1"
             connectionName={selectedName}
             peers={peers}
             destination={destination}
@@ -680,6 +675,7 @@ export default function App() {
             })
           }
           filters={filters}
+          showDeltas={showDeltas}
           onOpenFilters={() => setFiltersOpen(true)}
         />
       </div>
