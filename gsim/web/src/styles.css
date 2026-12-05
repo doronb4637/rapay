@@ -85,63 +85,52 @@
    surface, 100 the darkest text -- so contrast that worked in dark still works.
 
    Accents are NOT inverted; they are darkened. sky-400 on near-black reads
-   fine, but the same value on white fails badly, so each accent drops two or
-   three steps to keep sent/received/running/error separable at a glance in a
+   fine, but the same value on a light ground fails badly, so each accent drops
+   two or three steps to keep sent/received/running/error separable at a glance in a
    bright room -- which is the entire point of the mode.
 --------------------------------------------------------------------------- */
 :root[data-theme='light'] {
-    /* Surfaces + text: the ramp reversed. */
-    --color-slate-950: #ffffff;
-    --color-slate-900: #f6f8fb;
-    --color-slate-800: #e3e8f0;
-    --color-slate-700: #c3ccd9;
-    /* 600 and 500 are the two dim text steps, and both are measured against
-       white rather than mirrored from the dark ramp: a straight inversion put
-       600 at 2.56:1, which is unreadable for the timestamps and connection
-       names that use it. These sit at ~4.4 and ~4.8 -- still visibly dimmer
-       than body text, still legible in a bright room, and still distinct from
-       each other. */
-    --color-slate-600: #6b7a8c;
-    --color-slate-500: #64748b;
-    --color-slate-400: #475569;
-    --color-slate-300: #334155;
-    --color-slate-200: #1e293b;
-    --color-slate-100: #0f172a;
-    --color-slate-50: #020617;
+    /* Dimmed day: a light theme with no pure white, about 15% below paper
+       brightness so it stays easy in a dim room. Same roles as the dark ramp
+       (950 ground, 900 panel, 800 raised/borders, 700 control borders, 600 the
+       dimmest text ... 50 the brightest). Measured on panel / raised: 600 at
+       5.0 / 4.4, 500 at 5.4 / 4.7, body (200) at 10.4 / 9.1. */
+    --color-slate-950: #d6dce4;
+    --color-slate-900: #e4e9ef;
+    --color-slate-800: #d4dbe4;
+    --color-slate-700: #bcc6d2;
+    --color-slate-600: #56627a;
+    --color-slate-500: #515e72;
+    --color-slate-400: #3f4b5d;
+    --color-slate-300: #323d4e;
+    --color-slate-200: #283344;
+    --color-slate-100: #1c2635;
+    --color-slate-50: #121a27;
 
-    /* Accents, darkened for white. Each stays on its own hue so the console's
-       sky=sent / emerald=received coding survives the switch. */
-    --color-sky-500: #0284c7;
-    --color-sky-400: #0369a1;
-    --color-sky-300: #075985;
-    /* The 500 step was missed when this block was written, and it is not
-       decorative: `BehavioursPanel`'s measured-rate readout and the console's
-       dropped-message count are both `text-{amber,emerald}-500` at 10px. Left
-       undefined they fell through to Tailwind's own #f59e0b / #10b981, which
-       measure 1.84:1 and 2.54:1 against the slate-900 panel -- invisible, and
-       enough to make the claim in gsim/CLAUDE.md 10a untrue.
-
-       Chosen darker than a straight three-step drop because both are used at
-       partial alpha (`/90`, `/80`), which composites them BACK toward the
-       background -- so they are measured as PAINTED, not as declared, and
-       against slate-800 as well as slate-900, since a drop-rule row and a
-       selected log row both sit on the raised surface:
-
-           amber-500/90     5.33 on slate-900   4.74 on slate-800
-           emerald-500/80   5.11 on slate-900   4.62 on slate-800  */
-    --color-emerald-500: #02543c;
-    --color-emerald-400: #047857;
-    --color-emerald-300: #065f46;
-    --color-rose-400: #e11d48;
-    --color-rose-300: #be123c;
-    --color-rose-200: #9f1239;
-    --color-amber-500: #8f4407;      /* see the note on emerald-500 above */
-    --color-amber-400: #b45309;
-    --color-amber-300: #92400e;
+    /* Accents, mid-tone rather than near-black, each on its own hue so the
+       console's sky=sent / emerald=received coding survives the switch. Every
+       text step is >= 4.5 on both panel and raised, measured as PAINTED where a
+       class adds alpha (`emerald-500/80`, `amber-500/90`). 600/700 are the
+       primary button and its hover: white on them is 5.5 / 7.2. */
+    --color-sky-700: #1c5c88;
+    --color-sky-600: #246f9f;
+    --color-sky-500: #2b74a8;
+    --color-sky-400: #1d6594;
+    --color-sky-300: #1c5c88;
+    --color-sky-200: #174d73;
+    --color-emerald-500: #0f4d36;
+    --color-emerald-400: #1b6d4d;
+    --color-emerald-300: #1a6447;
+    --color-rose-400: #b3284a;
+    --color-rose-300: #a01f3e;
+    --color-rose-200: #8c1a36;
+    --color-amber-500: #6a3105;
+    --color-amber-400: #8a460d;
+    --color-amber-300: #7a3a0b;
 
     /* The dark end of each accent is only ever a tint (`bg-rose-950/30`,
        `border-sky-900/50`). Left at Tailwind's values those composite to muddy
-       slabs on white, so in light they become pale tints of the same hue. */
+       slabs, so in light they become pale tints of the same hue. */
     --color-sky-950: #bae6fd;
     --color-sky-900: #7dd3fc;
     --color-sky-800: #38bdf8;
