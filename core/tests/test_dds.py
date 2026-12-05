@@ -54,6 +54,8 @@ INTERFACE = "core.DDS.Interfaces.example_interface"
 QOS_FILE = str(Path(__file__).resolve().parent / "qos_fixture.xml")
 
 SENSOR, CONTROL = "SensorUnit", "ControlUnit"
+#: Topic names are wire type names, and the example types pin `Example_PSM::...`.
+TRACK, STATUS, REPORT = (cls.type_support.type_name for cls in (Track, Status, SensorReport))
 SENSOR_CODE, CONTROL_CODE = 0x01, 0x02
 #: Well outside the default range so a stray participant on the machine cannot
 #: join a test's domain.
@@ -183,16 +185,16 @@ def test_each_unit_gets_its_own_view_of_the_example_interface():
     sensor = resolve_unit(INTERFACE, SENSOR)
     assert (sensor.unit_code, sensor.system) == (SENSOR_CODE, "ExampleSystem")
     assert sensor.peers == ((CONTROL, CONTROL_CODE),)
-    track, status = sensor.topic_named("Track"), sensor.topic_named("Status")
-    assert (track.name, track.sample_type, track.direction) == ("Track", Track, TopicDirection.PUBLISH)
+    track, status = sensor.topic_named(TRACK), sensor.topic_named(STATUS)
+    assert (track.name, track.sample_type, track.direction) == (TRACK, Track, TopicDirection.PUBLISH)
     assert (track.publishers, track.subscribers) == ((), (CONTROL,))
-    assert (status.name, status.direction, status.publishers) == ("Status", TopicDirection.SUBSCRIBE, (CONTROL,))
+    assert (status.name, status.direction, status.publishers) == (STATUS, TopicDirection.SUBSCRIBE, (CONTROL,))
 
     control = resolve_unit(INTERFACE, CONTROL)
     assert control.peers == ((SENSOR, SENSOR_CODE),)
     assert {spec.name: spec.direction for spec in control.topics} == {
-        "Status": TopicDirection.PUBLISH, "Track": TopicDirection.SUBSCRIBE,
-        "SensorReport": TopicDirection.SUBSCRIBE}
+        STATUS: TopicDirection.PUBLISH, TRACK: TopicDirection.SUBSCRIBE,
+        REPORT: TopicDirection.SUBSCRIBE}
 
 
 def generated_copy(tmp_path: Path, idl_folder: str = "pyIdl") -> Path:
@@ -458,9 +460,9 @@ def test_entity_qos_honors_topic_filters_with_or_without_a_profile(profile):
 # --------------------------------------------------------------------------- #
 # Selectors: topics, not opcodes
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("selector", [Track, Track(), "Track"])
+@pytest.mark.parametrize("selector", [Track, Track(), TRACK])
 def test_a_topic_is_selected_by_class_sample_or_name(selector):
-    assert build()._message_key(selector) == "Track"
+    assert build()._message_key(selector) == TRACK
 
 
 def test_an_opcode_is_refused_with_the_reason():
@@ -495,10 +497,6 @@ def test_a_second_copy_of_a_topic_class_shows_both_modules():
 # --------------------------------------------------------------------------- #
 # Inbound: who sent it
 # --------------------------------------------------------------------------- #
-#: The wire names `spec_of` needs: the example types pin `Example_PSM::...`.
-TRACK, STATUS = Track.type_support.type_name, Status.type_support.type_name
-
-
 class FakeReader:
     """Stands in for a DataReader: `take_data_async` yields the given samples."""
 
@@ -577,7 +575,7 @@ def test_a_callback_registered_by_class_gets_the_topics_samples():
     received: list = []
     done = threading.Event()
     control.handle_on_receive(Track, lambda message: (received.append(message), done.set()))
-    dispatch(control, SENSOR, "Track", sample_from(Track, SENSOR_CODE, track_id=41))
+    dispatch(control, SENSOR, TRACK, sample_from(Track, SENSOR_CODE, track_id=41))
     assert done.wait(5), "the callback registered for Track never fired"
     assert received[0].track_id == 41
 
@@ -586,7 +584,7 @@ def test_receive_message_by_class_returns_the_sample(receive_in_background):
     control = build(CONTROL)
     background = receive_in_background(control, Track, None, 5.0)
     threading.Event().wait(0.3)  # subscribe-or-drop: let the subscription arm
-    dispatch(control, SENSOR, "Track", sample_from(Track, SENSOR_CODE, track_id=7))
+    dispatch(control, SENSOR, TRACK, sample_from(Track, SENSOR_CODE, track_id=7))
     background.join()
     assert background.result.track_id == 7
 
@@ -604,18 +602,18 @@ def test_route_decorator_takes_a_topic_class(manager):
             done.set()
 
     control = manager.create("control", dds_config(CONTROL), handler_class=SensorHandler)
-    dispatch(control, SENSOR, "Track", sample_from(Track, SENSOR_CODE, track_id=5))
+    dispatch(control, SENSOR, TRACK, sample_from(Track, SENSOR_CODE, track_id=5))
     assert done.wait(5) and received[0].track_id == 5
 
 
 def test_subscribing_to_a_topic_the_unit_only_publishes_fails_loudly():
-    with pytest.raises(ValueError, match="does not subscribe 'Status'"):
+    with pytest.raises(ValueError, match=f"does not subscribe '{STATUS}'"):
         build(CONTROL).handle_on_receive(Status, lambda message: None)
 
 
 def test_subscribing_for_a_unit_that_does_not_publish_the_topic_fails_loudly(tmp_path):
     b = build("B", write_interface(tmp_path, THREE_UNITS))
-    with pytest.raises(ValueError, match="'C' does not publish 'Status'"):
+    with pytest.raises(ValueError, match=f"'C' does not publish '{STATUS}'"):
         b.handle_on_receive(Status, lambda message: None, unit_name="C")
 
 
@@ -652,13 +650,13 @@ def test_send_refuses_raw_bytes():
 
 
 def test_send_on_a_topic_the_unit_only_subscribes_is_refused():
-    with pytest.raises(ValueError, match="does not publish 'Status'"):
+    with pytest.raises(ValueError, match=f"does not publish '{STATUS}'"):
         build(SENSOR).send_message(Status())
 
 
 def test_periodic_sending_is_keyed_by_topic():
     sensor = build(SENSOR)
-    sensor._writers["Track"] = writer = RecordingWriter()
+    sensor._writers[TRACK] = writer = RecordingWriter()
     sensor.periodic_sending(Track(track_id=3), 0.02)
     deadline = threading.Event()
     for _ in range(100):
@@ -671,7 +669,7 @@ def test_periodic_sending_is_keyed_by_topic():
 
 def test_a_named_destination_is_checked():
     sensor = build(SENSOR)
-    sensor._writers["Track"] = writer = RecordingWriter()
+    sensor._writers[TRACK] = writer = RecordingWriter()
     sensor.send_message(Track(), unit_name=CONTROL)
     assert len(writer.written) == 1
     with pytest.raises(ValueError, match="does not subscribe"):
@@ -764,8 +762,8 @@ def test_two_units_talk_over_a_real_domain(manager):
     control = manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
     control.start()
     sensor.start()
-    assert (set(sensor._writers), set(sensor._readers)) == ({"Track", "SensorReport"}, {"Status"})
-    assert (set(control._writers), set(control._readers)) == ({"Status"}, {"Track", "SensorReport"})
+    assert (set(sensor._writers), set(sensor._readers)) == ({TRACK, REPORT}, {STATUS})
+    assert (set(control._writers), set(control._readers)) == ({STATUS}, {TRACK, REPORT})
 
     # TRANSIENT_LOCAL durability in the profile means a sample published before
     # discovery completes is still delivered, so no sleep is load-bearing here.
