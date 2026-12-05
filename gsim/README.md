@@ -38,7 +38,6 @@ package — `gsim/core_gateway/` — which is **the only place in GSim that impo
         files.py               browse / read / save files in `--server` mode (no native dialogs)
         events.py              WebSocket: live log + state feed
     web/                     React 18 + Vite + Tailwind v4 + lucide-react
-      public/fonts/            Inter + JetBrains Mono woff2 (see the README there)
       src/lib/
         schema.js              form defaults, sizes, andeach leaf's byte offset
         bytes.js               ◄── payload -> bytes, mirroring IRS's encoder

@@ -10,14 +10,28 @@
  * Keyboard-operable on purpose. A separator that only responds to a drag is one
  * more control that exists for mouse users only, and the arrow keys are the
  * obvious binding for a thing whose whole job is "a bit more this way".
+ *
+ * `side` names the panel being sized: `left`/`right` measure a column from that
+ * window edge; `top` measures the panel above within the shared parent, always
+ * leaving `min` for the panel below. `value` null means "default split".
  */
 import React from 'react';
 import { cx } from './ui';
 
 const STEP = 16;
 
-export default function Resizer({ value, min, max, onChange, side = 'left', label }) {
+export default function Resizer({ value, min, max = Infinity, onChange, side = 'left', label }) {
   const dragging = React.useRef(false);
+  const vertical = side === 'top';
+
+  // A row split has no fixed max: it is whatever the parent's height leaves
+  // after the separator itself and the lower panel's minimum.
+  const bounded = (element, next) => {
+    const limit = vertical
+      ? Math.min(max, element.parentElement.clientHeight - element.offsetHeight - min)
+      : max;
+    return Math.min(limit, Math.max(min, Math.round(next)));
+  };
 
   // Pointer capture rather than window listeners: the pointer keeps reporting
   // to this element even when it leaves it, which is exactly what a drag needs
@@ -29,10 +43,11 @@ export default function Resizer({ value, min, max, onChange, side = 'left', labe
 
   const onPointerMove = (event) => {
     if (!dragging.current) return;
-    const next = side === 'left'
-      ? event.clientX
-      : window.innerWidth - event.clientX;
-    onChange(Math.min(max, Math.max(min, Math.round(next))));
+    const element = event.currentTarget;
+    const next = vertical
+      ? event.clientY - element.parentElement.getBoundingClientRect().top
+      : side === 'left' ? event.clientX : window.innerWidth - event.clientX;
+    onChange(bounded(element, next));
   };
 
   const onPointerUp = (event) => {
@@ -40,16 +55,20 @@ export default function Resizer({ value, min, max, onChange, side = 'left', labe
     event.currentTarget.releasePointerCapture?.(event.pointerId);
   };
 
-  const nudge = (delta) => onChange(Math.min(max, Math.max(min, value + delta)));
+  // Measured, not read from `value`: a row split at its default has no value.
+  const nudge = (element, delta) => {
+    const current = vertical ? element.previousElementSibling.offsetHeight : value;
+    onChange(bounded(element, current + delta));
+  };
 
   return (
     <div
       role="separator"
-      aria-orientation="vertical"
+      aria-orientation={vertical ? 'horizontal' : 'vertical'}
       aria-label={label}
-      aria-valuenow={value}
+      aria-valuenow={value ?? undefined}
       aria-valuemin={min}
-      aria-valuemax={max}
+      aria-valuemax={Number.isFinite(max) ? max : undefined}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -59,19 +78,29 @@ export default function Resizer({ value, min, max, onChange, side = 'left', labe
       onKeyDown={(event) => {
         // Grows the panel this separator belongs to, whichever side it is on,
         // so "right arrow widens the thing on the right" always holds.
-        if (event.key === 'ArrowLeft') { event.preventDefault(); nudge(side === 'left' ? -STEP : STEP); }
-        if (event.key === 'ArrowRight') { event.preventDefault(); nudge(side === 'left' ? STEP : -STEP); }
+        const element = event.currentTarget;
+        const [less, more] = vertical
+          ? ['ArrowUp', 'ArrowDown']
+          : side === 'left' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
+        if (event.key === less) { event.preventDefault(); nudge(element, -STEP); }
+        if (event.key === more) { event.preventDefault(); nudge(element, STEP); }
         if (event.key === 'Home') { event.preventDefault(); onChange(null); }
       }}
       title={`${label} — drag, or use the arrow keys. Double-click to reset.`}
       className={cx(
-        'group relative z-10 w-1 shrink-0 cursor-col-resize touch-none bg-slate-800',
+        'group relative z-10 shrink-0 touch-none bg-slate-800',
+        vertical ? 'h-1 cursor-row-resize' : 'w-1 cursor-col-resize',
         'transition-colors hover:bg-sky-600 focus:outline-none focus-visible:bg-sky-500',
       )}
     >
       {/* A 1px target is unhittable, so the grab area is widened without moving
           anything: the visible line stays a hairline between panels. */}
-      <span className="absolute inset-y-0 -left-1 -right-1 block" />
+      <span
+        className={cx(
+          'absolute block',
+          vertical ? 'inset-x-0 -top-1 -bottom-1' : 'inset-y-0 -left-1 -right-1',
+        )}
+      />
     </div>
   );
 }

@@ -28,6 +28,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Eye, EyeOff, ListFilter, Pause, Trash2, TriangleAlert } from 'lucide-react';
 import { EmptyState, IconButton, cx } from './ui';
 import ContextMenu, { useContextMenu } from './ContextMenu';
+import Resizer from './Resizer';
+import { readPref, writePref } from '../lib/prefs';
 import { formatDelta, formatTime } from '../lib/format';
 
 export default function Console({
@@ -36,6 +38,13 @@ export default function Console({
   // Which entry the pointer is on, wherever it is. Shared across both panes so
   // one can dim against the other; held here because neither pane owns it.
   const [hovered, setHovered] = useState(null);
+  // Sent pane height in px; null is the even split. Traffic is often one-way,
+  // so a fixed half left one pane mostly empty.
+  const [split, setSplit] = useState(() => readPref('console.split', null));
+  const resizeSplit = (next) => {
+    setSplit(next);
+    writePref('console.split', next);
+  };
 
   return (
     <div className="flex shrink-0 flex-col" style={style}>
@@ -49,7 +58,16 @@ export default function Console({
         hovered={hovered}
         onHover={setHovered}
         showDeltas={showDeltas}
-        className="min-h-0 flex-1 border-b border-slate-800"
+        // max-h keeps a height saved on a taller window from crowding Received out.
+        style={split === null ? undefined : { flex: `0 0 ${split}px` }}
+        className="min-h-20 max-h-[calc(100%-5.25rem)] flex-1"
+      />
+      <Resizer
+        value={split}
+        min={SPLIT_MIN}
+        onChange={resizeSplit}
+        side="top"
+        label="Sent pane height"
       />
       <LogPane
         title="Received"
@@ -66,11 +84,13 @@ export default function Console({
         // sent direction, so the Sent pane has nothing to report here.
         filters={filters}
         onOpenFilters={onOpenFilters}
-        className="min-h-0 flex-1"
+        className="min-h-20 flex-1"
       />
     </div>
   );
 }
+
+const SPLIT_MIN = 80;
 
 /**
  * Could `entry` be the other half of `other`'s exchange?
@@ -90,7 +110,7 @@ function counterpartOf(entry, other) {
 }
 
 function LogPane({
-  title, direction, entries, selected, onSelect, onClear, className, hovered, onHover,
+  title, direction, entries, selected, onSelect, onClear, className, style, hovered, onHover,
   filters, onOpenFilters, showDeltas,
 }) {
   const [hidden, setHidden] = useState(() => new Set());
@@ -217,6 +237,7 @@ function LogPane({
   return (
     <section
       onContextMenu={menu.open}
+      style={style}
       className={cx('flex flex-col bg-slate-900', className)}
     >
       {menu.menuProps && <ContextMenu {...menu.menuProps} items={menuItems} />}

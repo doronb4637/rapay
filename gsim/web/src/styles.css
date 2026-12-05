@@ -3,10 +3,10 @@
 /* Tailwind v4 is CSS-first: theme tokens are declared here, not in a JS
    config. Only the things Tailwind does not already give us live below. */
 @theme {
-    --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Cascadia Code', ui-monospace,
-    SFMono-Regular, Menlo, Consolas, monospace;
-    --font-sans: 'Inter', ui-sans-serif, system-ui, 'Segoe UI Variable Text',
-    'Segoe UI', sans-serif;
+    /* Windows' own faces, nothing bundled. Windows 10 lacks the Variable cut
+       and Cascadia ships only with Terminal, hence the fallbacks. */
+    --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
 
     /* The whole type scale: three steps. `meta` is secondary data (timestamps,
        codes, hints), `body` is everything read or typed, `title` names the
@@ -17,41 +17,6 @@
     --text-body--line-height: 18px;
     --text-title: 15px;
     --text-title--line-height: 20px;
-}
-
-/* ---------------------------------------------------------------------------
-   Typefaces.
-
-   `--font-sans`/`--font-mono` used to NAME Inter and JetBrains Mono without
-   anything ever loading them: no @font-face, no stylesheet link, and
-   `web/public/` held one file (favicon.svg). On a stock Windows box the app
-   therefore rendered in Segoe UI and Consolas, and the Inter-only character
-   alternates below did nothing at all -- every typographic decision in this
-   file was a suggestion.
-
-   These faces are declared rather than fetched, because the packaged app is an
-   offline PyWebView window and a CDN link would simply fail there. `local()`
-   comes first so an installed copy is used with no download; the url() picks up
-   a woff2 dropped into `web/public/fonts/` (see the README there for the two
-   filenames). A source that resolves to nothing is skipped silently, so with
-   neither present the fallback stack above takes over and nothing breaks.
---------------------------------------------------------------------------- */
-@font-face {
-    font-family: 'Inter';
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-    src: local('Inter Variable'), local('InterVariable'), local('Inter'),
-    url('/fonts/InterVariable.woff2') format('woff2');
-}
-
-@font-face {
-    font-family: 'JetBrains Mono';
-    font-style: normal;
-    font-weight: 100 800;
-    font-display: swap;
-    src: local('JetBrains Mono'), local('JetBrainsMono-Regular'),
-    url('/fonts/JetBrainsMono.woff2') format('woff2');
 }
 
 /* ---------------------------------------------------------------------------
@@ -200,15 +165,6 @@
     body {
         /* The desktop shell has no browser chrome, so the app owns the ground. */
         @apply bg-slate-950 text-slate-200 antialiased;
-    }
-
-    /* cv02/cv03/cv04/ss01 are Inter's own character alternates and mean nothing
-       to any other family, so they are applied only once Inter is confirmed
-       present -- `lib/theme.js` stamps the attribute after `document.fonts`
-       says so. Declaring them unconditionally was harmless but dishonest: it
-       read as a typographic decision that was never actually in effect. */
-    html[data-font-sans='inter'] body {
-        font-feature-settings: 'cv02', 'cv03', 'cv04', 'ss01';
     }
 
     /* The select arrow is a data: URI, so its stroke cannot reference a
