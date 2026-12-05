@@ -45,6 +45,13 @@ export default function Console({
     setSplit(next);
     writePref('console.split', next);
   };
+  // 'sent' | 'received' | null. A maximized pane takes the whole column and
+  // the other folds to its header, so its count and controls stay in view.
+  const [maximized, setMaximized] = useState(null);
+  const sizeOf = (direction) =>
+    maximized === null ? 'split' : maximized === direction ? 'max' : 'folded';
+  const toggleMaximized = (direction) =>
+    setMaximized((current) => (current === direction ? null : direction));
 
   return (
     <div className="flex shrink-0 flex-col" style={style}>
@@ -58,17 +65,25 @@ export default function Console({
         hovered={hovered}
         onHover={setHovered}
         showDeltas={showDeltas}
-        // max-h keeps a height saved on a taller window from crowding Received out.
-        style={split === null ? undefined : { flex: `0 0 ${split}px` }}
-        className="min-h-20 max-h-[calc(100%-5.25rem)] flex-1"
+        size={sizeOf('sent')}
+        onToggleSize={() => toggleMaximized('sent')}
+        style={maximized === null && split !== null ? { flex: `0 0 ${split}px` } : undefined}
+        className={{
+          // max-h keeps a height saved on a taller window from crowding Received out.
+          split: 'min-h-20 max-h-[calc(100%-5.25rem)] flex-1',
+          max: 'min-h-0 flex-1',
+          folded: 'shrink-0',
+        }[sizeOf('sent')]}
       />
-      <Resizer
-        value={split}
-        min={SPLIT_MIN}
-        onChange={resizeSplit}
-        side="top"
-        label="Sent pane height"
-      />
+      {maximized === null && (
+        <Resizer
+          value={split}
+          min={SPLIT_MIN}
+          onChange={resizeSplit}
+          side="top"
+          label="Sent pane height"
+        />
+      )}
       <LogPane
         title="Received"
         direction="received"
@@ -84,7 +99,13 @@ export default function Console({
         // sent direction, so the Sent pane has nothing to report here.
         filters={filters}
         onOpenFilters={onOpenFilters}
-        className="min-h-20 flex-1"
+        size={sizeOf('received')}
+        onToggleSize={() => toggleMaximized('received')}
+        className={{
+          split: 'min-h-20 flex-1',
+          max: 'min-h-0 flex-1',
+          folded: 'shrink-0 border-t border-slate-800',
+        }[sizeOf('received')]}
       />
     </div>
   );
@@ -111,7 +132,7 @@ function counterpartOf(entry, other) {
 
 function LogPane({
   title, direction, entries, selected, onSelect, onClear, className, style, hovered, onHover,
-  filters, onOpenFilters, showDeltas,
+  filters, onOpenFilters, showDeltas, size, onToggleSize,
 }) {
   const [hidden, setHidden] = useState(() => new Set());
   const [follow, setFollow] = useState(true);
@@ -205,7 +226,8 @@ function LogPane({
     if (!follow || frozen) return;
     const scroller = scrollerRef.current;
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }, [newestSeq, follow, frozen]);
+    // `size`: a pane coming back from folded remounts its scroller at the top.
+  }, [newestSeq, follow, frozen, size]);
 
   const onScroll = (event) => {
     const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
@@ -317,63 +339,69 @@ function LogPane({
       {/* Hover is tracked on the SCROLLER, not the section, so the header's own
           Follow / Display-all buttons are reachable without the pane counting
           as held -- clicking Follow has to be able to end the hold. */}
-      <div
-        ref={scrollerRef}
-        onScroll={onScroll}
-        onMouseEnter={() => setPointerInside(true)}
-        onMouseLeave={() => { setPointerInside(false); onHover?.(null); }}
-        style={{ overflowAnchor: 'none' }}
-        className="min-h-0 flex-1 overflow-y-auto"
-      >
-        {visible.length === 0 ? (
-          <EmptyState>
-            {entries.length === 0 && armedFilters?.length > 0 ? (
-              /* An empty pane with filters armed is ambiguous in the worst
-                 possible way: it looks exactly like a dead link. Say which one
-                 it is, and put the way out one click away -- the pane must
-                 never be the place where the app goes quiet without explaining
-                 itself. */
-              <>
-                Nothing has passed your filters yet.{' '}
-                <button
-                  type="button"
-                  onClick={onOpenFilters}
-                  className="rounded text-sky-400 underline decoration-dotted underline-offset-2 hover:text-sky-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500/70"
-                >
-                  Review {armedFilters.length} filter{armedFilters.length === 1 ? '' : 's'}
-                </button>
-                {droppedCount > 0 && ` — ${droppedCount.toLocaleString()} dropped so far.`}
-              </>
-            ) : entries.length === 0 ? (
-              isSent ? 'Nothing sent yet.' : 'Nothing received yet.'
-            ) : (
-              'Everything in this pane is hidden.'
-            )}
-          </EmptyState>
-        ) : (
-          <ul className="flex flex-col py-1">
-            {visible.map((entry, index) => (
-              <LogRow
-                key={entry.seq}
-                entry={entry}
-                tone={tone}
-                isSelected={selected?.seq === entry.seq}
-                // Printed only when it CHANGES from the row above -- the log-file
-                // convention. Fourteen rows repeating "DTU-Primary" held a third
-                // of the pane's width for something that changes twice a screen,
-                // and a change of owner now stands out instead of blending in.
-                showConnection={index === 0 || visible[index - 1].connection_name !== entry.connection_name}
-                showDelta={showDeltas}
-                delta={index === 0 ? null : formatDelta(entry.timestamp, visible[index - 1].timestamp)}
-                dimmed={pairing !== null && !counterpartOf(pairing, entry)}
-                onSelect={() => onSelect(entry)}
-                onHover={onHover}
-                onHide={() => setHidden((current) => new Set(current).add(entry.op_code))}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
+      {size !== 'folded' && (
+        <div
+          ref={scrollerRef}
+          onScroll={onScroll}
+          onMouseEnter={() => setPointerInside(true)}
+          onMouseLeave={() => { setPointerInside(false); onHover?.(null); }}
+          // Double-click maximizes this pane, or restores the split; a row's own
+          // Hide button keeps its meaning. No word selection on the second press.
+          onMouseDown={(event) => event.detail > 1 && event.preventDefault()}
+          onDoubleClick={(event) => !event.target.closest('button') && onToggleSize()}
+          style={{ overflowAnchor: 'none' }}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
+          {visible.length === 0 ? (
+            <EmptyState>
+              {entries.length === 0 && armedFilters?.length > 0 ? (
+                /* An empty pane with filters armed is ambiguous in the worst
+                   possible way: it looks exactly like a dead link. Say which one
+                   it is, and put the way out one click away -- the pane must
+                   never be the place where the app goes quiet without explaining
+                   itself. */
+                <>
+                  Nothing has passed your filters yet.{' '}
+                  <button
+                    type="button"
+                    onClick={onOpenFilters}
+                    className="rounded text-sky-400 underline decoration-dotted underline-offset-2 hover:text-sky-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500/70"
+                  >
+                    Review {armedFilters.length} filter{armedFilters.length === 1 ? '' : 's'}
+                  </button>
+                  {droppedCount > 0 && ` — ${droppedCount.toLocaleString()} dropped so far.`}
+                </>
+              ) : entries.length === 0 ? (
+                isSent ? 'Nothing sent yet.' : 'Nothing received yet.'
+              ) : (
+                'Everything in this pane is hidden.'
+              )}
+            </EmptyState>
+          ) : (
+            <ul className="flex flex-col py-1">
+              {visible.map((entry, index) => (
+                <LogRow
+                  key={entry.seq}
+                  entry={entry}
+                  tone={tone}
+                  isSelected={selected?.seq === entry.seq}
+                  // Printed only when it CHANGES from the row above -- the log-file
+                  // convention. Fourteen rows repeating "DTU-Primary" held a third
+                  // of the pane's width for something that changes twice a screen,
+                  // and a change of owner now stands out instead of blending in.
+                  showConnection={index === 0 || visible[index - 1].connection_name !== entry.connection_name}
+                  showDelta={showDeltas}
+                  delta={index === 0 ? null : formatDelta(entry.timestamp, visible[index - 1].timestamp)}
+                  dimmed={pairing !== null && !counterpartOf(pairing, entry)}
+                  onSelect={() => onSelect(entry)}
+                  onHover={onHover}
+                  onHide={() => setHidden((current) => new Set(current).add(entry.op_code))}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   );
 }

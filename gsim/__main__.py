@@ -205,8 +205,11 @@ def main() -> None:
     )
     server.start()
     _wait_until_up(port)
+    # The dark theme's ground (slate-950 in styles.css): pywebview's default
+    # white shows until the page paints, a glare on every launch.
     webview.create_window("GSim — Generic Simulator", f"http://127.0.0.1:{port}",
-                          width=1440, height=900, x=100, y=50, js_api=Api())
+                          width=1440, height=900, x=100, y=50, js_api=Api(),
+                          background_color="#070D19")
     # Blocks until the window closes. `icon` replaces the interpreter's default
     # Python logo in the title bar and taskbar (pywebview >= 5).
     webview.start(icon=str(ICON) if ICON.is_file() else None)

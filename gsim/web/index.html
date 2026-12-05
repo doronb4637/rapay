@@ -5,6 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>GSim — Generic Simulator</title>
+    <!-- Painted before the stylesheet and bundle arrive, so launch is never a
+         white flash. Values are slate-950 of each theme in src/styles.css. -->
+    <style>
+      html { background: #070d19; color-scheme: dark; }
+      html[data-theme='light'] { background: #ffffff; color-scheme: light; }
+    </style>
+    <script>
+      try {
+        if (localStorage.getItem('gsim.theme') === 'light') {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
