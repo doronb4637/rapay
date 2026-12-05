@@ -47,6 +47,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 ### Runtime
 - `GSimRuntime` is a process-wide singleton. `_records` is GSim's source of truth; `ConnectionManager` is only a factory plus exit-time `shutdown_all()`. The manager has no removal and refuses any name it has seen, so each connection is registered there under `name#N`.
 - Receive handlers: one callback per `(peer, opcode)`, closing over the peer's configured name (core's callback has no route context). Behaviour dispatch happens before `_log` and regardless of filters.
+- DDS has one receive route per topic in core, whichever side published, so `dds.incoming` lists a topic only under its first-listed publisher. Handlers, filters and `on_received` behaviours therefore get one route per topic, and a received row's `unit_name` is that side, not the real sender (read `A_sourceID` for that).
 - `LogEntry.payload` is always `to_dict()` in both directions. `LogEntry.unit_code` is the sending unit's code (ours on send, the peer's on receive); Inspector fetches schemas by it.
 - Both console panes are process-wide, ordered by one global `seq`, with a `connection_name` per row. Per-connection scoping would hide half of every exchange.
 - Clearing is server-side (`DELETE /api/logs/{direction}`), never resets `seq`, and the clicking client clears from the response. `App.refillLogs()` also runs on every reconnect snapshot.

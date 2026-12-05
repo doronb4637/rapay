@@ -97,11 +97,18 @@ def outgoing(dds: DdsUnitConfig, unit_name: str | None) -> list[dict[str, Any]]:
 
 
 def incoming(dds: DdsUnitConfig, unit_name: str, unit_code: int) -> list[dict[str, Any]]:
-    """Topics this unit subscribes that `unit_name` publishes."""
+    """Topics this unit subscribes, listed under `unit_name` only when it is the
+    topic's FIRST-listed publisher.
+
+    Core has one receive route per topic, whichever side published (Interface
+    units are sides, not real senders), and keys it by that first publisher. So
+    each topic appears once across all peers, and the receive handlers, filters
+    and behaviours built from this list get exactly one route per topic.
+    """
     return [
         _summary(spec, unit_code, dds.interface)
         for spec in dds.topics
-        if spec.subscribes and unit_name in spec.publishers
+        if spec.subscribes and spec.publishers[:1] == (unit_name,)
     ]
 
 
