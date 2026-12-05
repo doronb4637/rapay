@@ -37,9 +37,7 @@ DDS Interface checks (needs `rti.connextdds`, as loading the Interface does):
   * every unit has its own unit code;
   * no two topic classes share one wire type name;
   * no file in its IDL folder is named like a module already on `sys.path`
-    (a stdlib one, say), which would win rtiddsgen's bare import of it;
-  * a topic a unit subscribes while two or more peers publish it, or while
-    that unit publishes it too, has a type carrying `A_sourceID.A_systemId`.
+    (a stdlib one, say), which would win rtiddsgen's bare import of it.
 """
 from __future__ import annotations
 
@@ -135,14 +133,6 @@ def _irs_problems(module: ModuleType) -> list[str]:
     return problems
 
 
-def _carries_source(sample_type: type) -> bool:
-    """Whether a default `sample_type` sample has `A_sourceID.A_systemId`."""
-    # Imported here: it pulls in rti, which only a DDS Interface needs.
-    from core.connections.dds import SOURCE_ID_FIELD, SYSTEM_ID_FIELD
-    source_id = getattr(sample_type(), SOURCE_ID_FIELD, None)
-    return source_id is not None and hasattr(source_id, SYSTEM_ID_FIELD)
-
-
 def _dds_problems(module: ModuleType) -> list[str]:
     """Every problem in a DDS Interface module."""
     problems = []
@@ -170,17 +160,6 @@ def _dds_problems(module: ModuleType) -> list[str]:
         if found.origin not in (None, importlib.util.find_spec(real).origin):
             problems.append(f"IDL file {real} is shadowed: rtiddsgen's bare `import {bare}` finds "
                             f"{found.origin} instead; rename the IDL file")
-
-    for name, unit in units.items():
-        for cls in unit.subscribe:
-            publishers = [other for other, peer in units.items() if other != name and cls in peer.publish]
-            hears_itself = cls in unit.publish
-            if (len(publishers) < 2 and not hears_itself) or _carries_source(cls):
-                continue
-            why = ("also publishes it, and a participant hears its own writes" if hears_itself
-                   else f"it has {len(publishers)} publishers {publishers}")
-            problems.append(f"unit {name} subscribes {cls.__qualname__} and {why}, but the type has no "
-                            f"A_sourceID.A_systemId to tell the senders apart")
     return problems
 
 

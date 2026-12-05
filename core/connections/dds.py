@@ -16,10 +16,11 @@ everything else follows from that:
         status = unit.receive_message(Status, timeout=5)
         unit.handle_on_receive(Status, on_status)   # or @route(Status) on a UnitHandler
 
-  * Senders. A DataReader serves every publisher of its topic at once, so the
-    sending unit is read off the SAMPLE (`A_sourceID.A_systemId` is its unit
-    code), falling back to the Interface when it lists exactly one publisher of
-    the topic.
+  * Senders. An Interface unit is a SIDE of the conversation, not a real unit,
+    and its unitCode does not identify whoever is on the wire. So a sample is
+    dispatched as every publisher the Interface lists for its topic, and core
+    never reads the payload to attribute, filter or stamp it. Who really sent it
+    is the application's to read off the sample (`A_sourceID`).
   * Connected peers. A peer unit is connected once DDS discovery has matched
     every topic it shares with this unit (see `_refresh_peers`), so
     `wait_for_connected_units` waits out discovery.
@@ -75,13 +76,6 @@ from .base import Connection, OpCode  # noqa: E402
 from .config import ConnectionConfig  # noqa: E402
 
 logger = logging.getLogger("connmgr.dds")
-
-#: Every topic type carries its sender as `A_sourceID`, a struct of
-#: (A_platformId: int32, A_systemId: int16, A_moduleId: int16). The system id is
-#: the unit code the DDS Interface names units by.
-SOURCE_ID_FIELD = "A_sourceID"
-SYSTEM_ID_FIELD = "A_systemId"
-SOURCE_PATH = f"{SOURCE_ID_FIELD}.{SYSTEM_ID_FIELD}"
 
 #: `rti.asyncio`'s waitset dispatcher is a PROCESS-wide singleton, and
 #: `rti.asyncio.close()` tears it down for everyone. With two DdsConnections
@@ -143,8 +137,6 @@ class DdsConnection(Connection):
         #: Kept apart from `_tasks`: these must stop BEFORE the participant closes (see `_close_entities`).
         self._read_tasks: list[asyncio.Task[None]] = []
         self._counted_live = False
-        #: Inbound-traffic warnings fire once per cause, or they would repeat at the data rate.
-        self._warned: set[tuple[Any, ...]] = set()
 
         # Direction is per topic: the union keeps a subscribe-only unit from being
         # handed to `CompositeUnit` as a sender.
@@ -228,75 +220,6 @@ class DdsConnection(Connection):
         if profile:
             return self._qos_provider.participant_qos_from_profile(profile)
         return self._qos_provider.participant_qos
-
-    # ------------------------------------------------------------------ #
-    # Sender identity: A_sourceID
-    # ------------------------------------------------------------------ #
-    @staticmethod
-    def _source_code(sample: Any) -> Any:
-        """The sender's unit code (`A_sourceID.A_systemId`), or None if this
-        type carries no A_sourceID."""
-        source_id = getattr(sample, SOURCE_ID_FIELD, None)
-        return None if source_id is None else getattr(source_id, SYSTEM_ID_FIELD, None)
-
-    def _stamp_outgoing(self, sample: Any) -> None:
-        """
-        Fill in our unit code as `A_sourceID.A_systemId` on an outgoing sample; the
-        far end drops a sample it cannot attribute. A caller-set value stays.
-        """
-        source_id = getattr(sample, SOURCE_ID_FIELD, None)
-        if source_id is None or getattr(source_id, SYSTEM_ID_FIELD, None):
-            return
-        try:
-            setattr(source_id, SYSTEM_ID_FIELD, self._own_unit_code)
-        except Exception as exc:  # noqa: BLE001 - a read-only/absent field is not fatal
-            logger.debug("could not stamp %r: %s", SOURCE_PATH, exc)
-
-    def _warn_once(self, cause: tuple[Any, ...], message: str, *args: Any) -> None:
-        if cause not in self._warned:
-            self._warned.add(cause)
-            logger.warning(message, *args)
-
-    def _sending_unit(self, sample: Any, spec: TopicSpec) -> str | None:
-        """
-        Which peer sent `sample`, or None to drop it.
-
-        A DataReader serves every publisher of its topic, so the sample is the
-        only thing that can say. Senders the Interface does not list as
-        publishing this topic are a third party's fault, not ours: warned about
-        once, and dropped.
-        """
-        source = self._source_code(sample)
-        code = None if source is None else int(source)
-        if code is not None and code == self._own_unit_code:
-            # Our own write, heard back. Not `ignore_participant`: that would also block our second process on this host.
-            return None
-        if code == 0 and self.config.unit_for_code(0) is None:
-            code = None  # an A_sourceID the sender never stamped
-        if code is None:
-            if len(spec.publishers) == 1:
-                return spec.publishers[0]
-            self._warn_once(
-                ("no-header", spec.name),
-                "topic %r: samples carry no stamped %r and the DDS Interface lists %d publishers "
-                "of it %s, so the sender cannot be identified -- dropping",
-                spec.name, SOURCE_PATH, len(spec.publishers), list(spec.publishers))
-            return None
-        unit_name = self.config.unit_for_code(code)
-        if unit_name is None:
-            self._warn_once(
-                ("unknown-unit", spec.name, code),
-                "topic %r: sample from unit code %#04x, which is not a peer of %s %s -- dropping",
-                spec.name, code, self._dds.unit, self.config.unit_codes)
-            return None
-        if unit_name not in spec.publishers:
-            self._warn_once(
-                ("not-a-publisher", spec.name, unit_name),
-                "topic %r: %s sent it, but the DDS Interface does not list %s as publishing it "
-                "(publishers: %s) -- dropping",
-                spec.name, unit_name, unit_name, list(spec.publishers))
-            return None
-        return unit_name
 
     # ------------------------------------------------------------------ #
     # Routing: topics, not opcodes
@@ -449,8 +372,8 @@ class DdsConnection(Connection):
         try:
             async for sample in reader.take_data_async():
                 try:
-                    unit_name = self._sending_unit(sample, spec)
-                    if unit_name is not None:
+                    # Interface units are sides, not real senders: every publishing side's route gets it.
+                    for unit_name in spec.publishers:
                         self._dispatch_incoming(unit_name, spec.name, sample)
                 except Exception:
                     # One bad sample must not stop the topic.
@@ -465,7 +388,6 @@ class DdsConnection(Connection):
         writer = self._writers.get(opcode)
         if writer is None:
             raise ConnectionError(f"topic {opcode!r} has no DataWriter yet: start() the connection first")
-        self._stamp_outgoing(sample)
         writer.write(sample)
 
     async def _do_disconnect_unit(self, unit_name: str) -> None:

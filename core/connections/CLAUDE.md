@@ -85,8 +85,8 @@ Modular, JSON-configured connection library (TCP, UDP, Multicast, RTI Connext DD
 - Route keys are `(unit_code, topic_name)`. An int selector on DDS is a `TypeError`.
 - Defaults are absolute constants in `dds_config`: `DEFAULT_DOMAIN_ID`, `DEFAULT_QOS_FILE`, `DEFAULT_LICENSE_FILE`. `domain_id`, `qos_file`, `qos_profile` override. The license is exported as `RTI_LICENSE_FILE` at the top of `dds.py` before `rti` is imported, only if the file exists and the env var is unset.
 - QoS applies at construction; RxO mismatch fails silently. Use `_qos_for(entity, topic)` (`set_topic_*_qos`/`get_topic_*_qos`), never the profile-only accessors that ignore `topic_filter`.
-- Samples from a peer the Interface does not list are warned about once and dropped. `_validate_route`/`_do_send` raise on our own mismatch. Self-reception is filtered by `A_systemId == own code`.
-- `can_send`/`can_receive` are unions over topic directions. `_do_send` takes a typed sample and stamps `A_systemId` only if unset.
+- Sender attribution never uses the payload: a sample is dispatched as every publisher the Interface lists for its topic; the real sender is the application's to read off the sample. No self-reception filter: our own writes on a topic we also subscribe are delivered like any other. `_validate_route`/`_do_send` raise on our own mismatch.
+- `can_send`/`can_receive` are unions over topic directions. `_do_send` writes the typed sample exactly as given.
 - Teardown: cancel read loops first, then one `participant.close()`. `import rti.asyncio` is required (it patches `take_data_async`); `rti.asyncio.close()` runs only for the last live `DdsConnection`.
 
 ## Code Style & Constraints
