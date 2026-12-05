@@ -24,7 +24,7 @@ What a DDS system is *described* in, as opposed to how a connection runs it. Dep
 - The Interface is generated and trusted; `dds_config.resolve_unit` does not validate it.
 - No type registry: the type travels with the sample and RTI matches on topic name, type name and QoS compatibility.
 - A unit is a SIDE of the conversation, not a real unit: its `unitCode` does not identify whoever is on the wire. Core never reads, stamps or filters on a sample's payload (`A_sourceID` included).
-- A sample is dispatched as every publisher the Interface lists for its topic; the real sender is the application's to read off the sample. There is no destination field; a named destination is only checked against the Interface.
+- A subscription is per topic, not per topic and publisher: it hears every publisher of the topic, and the real sender is the application's to read off the sample. There is no destination field; a named destination is only checked against the Interface.
 - Two silent failures (discovery succeeds, no samples arrive): a type-name mismatch (QoS `topic_filter`s must match the pinned name too) and an extensibility mismatch (`idl.final`/`extensible`/`mutable`).
 
 ## Code Style & Constraints

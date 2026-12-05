@@ -559,12 +559,23 @@ def test_our_own_writes_are_not_filtered(tmp_path):
     assert [m.track_id for m in settle(received, 1)] == [6]
 
 
-def test_with_several_publishers_every_publishers_route_gets_the_sample(tmp_path):
+def test_one_subscription_hears_every_publisher_of_a_topic_once(tmp_path):
     b = build("B", write_interface(tmp_path, THREE_UNITS))
-    from_a, from_c = collect(b, Track, "A"), collect(b, Track, "C")
+    received: list = []
+    b.handle_on_receive(Track, received.append)  # A and C both publish Track
+    read(b, TRACK, sample_from(Track, 0x0A, track_id=8), sample_from(Track, 0x0C, track_id=9))
+    assert [m.track_id for m in settle(received, 2)] == [8, 9]
+    threading.Event().wait(0.1)
+    assert len(received) == 2, "each sample is dispatched once, not once per publisher"
+
+
+def test_naming_any_publisher_lands_on_the_topics_one_route(tmp_path):
+    b = build("B", write_interface(tmp_path, THREE_UNITS))
+    received = collect(b, Track, "C")
     read(b, TRACK, sample_from(Track, 0x0A, track_id=8))
-    assert [m.track_id for m in settle(from_a, 1)] == [8]
-    assert [m.track_id for m in settle(from_c, 1)] == [8], "the source id must not pick a side"
+    assert [m.track_id for m in settle(received, 1)] == [8], "a side name does not filter by sender"
+    with pytest.raises(RuntimeError):
+        b.handle_on_receive(Track, received.append, unit_name="A")
 
 
 # --------------------------------------------------------------------------- #
@@ -617,12 +628,19 @@ def test_subscribing_for_a_unit_that_does_not_publish_the_topic_fails_loudly(tmp
         b.handle_on_receive(Status, lambda message: None, unit_name="C")
 
 
-def test_unit_name_comes_from_the_interface_only_when_unambiguous(tmp_path):
+def test_unit_name_is_never_required_to_subscribe(tmp_path):
     b = build("B", write_interface(tmp_path, THREE_UNITS))
     b.handle_on_receive(Status, lambda message: None)  # only A publishes Status
-    with pytest.raises(ValueError, match="unit_name is required"):
-        b.handle_on_receive(Track, lambda message: None)  # A and C both publish Track
-    b.handle_on_receive(Track, lambda message: None, unit_name="C")
+    b.handle_on_receive(Track, lambda message: None)  # A and C both publish Track
+
+
+def test_a_topic_no_peer_publishes_cannot_be_subscribed(tmp_path):
+    a = build("A", write_interface(tmp_path, """\
+        A = DdsUnit(unitCode=1, publish=(Track,), subscribe=(Track,))
+        B = DdsUnit(unitCode=2, subscribe=(Track,))
+        """))
+    with pytest.raises(ValueError, match="no peer publishes"):
+        a.handle_on_receive(Track, lambda message: None)
 
 
 # --------------------------------------------------------------------------- #

@@ -17,10 +17,11 @@ everything else follows from that:
         unit.handle_on_receive(Status, on_status)   # or @route(Status) on a UnitHandler
 
   * Senders. An Interface unit is a SIDE of the conversation, not a real unit,
-    and its unitCode does not identify whoever is on the wire. So a sample is
-    dispatched as every publisher the Interface lists for its topic, and core
-    never reads the payload to attribute, filter or stamp it. Who really sent it
-    is the application's to read off the sample (`A_sourceID`).
+    and its unitCode does not identify whoever is on the wire. So a topic has
+    ONE receive route whatever side published it: one subscription hears every
+    publisher, and core never reads the payload to attribute, filter or stamp a
+    sample. Who really sent it is the application's to read off the sample
+    (`A_sourceID`).
   * Connected peers. A peer unit is connected once DDS discovery has matched
     every topic it shares with this unit (see `_refresh_peers`), so
     `wait_for_connected_units` waits out discovery.
@@ -266,38 +267,33 @@ class DdsConnection(Connection):
 
     def _resolve_route(self, unit_name: str | None, key: MessageKey) -> tuple[UnitName, RouteKey]:
         """
-        `unit_name` may be left out whenever the Interface leaves no choice:
-        when exactly one peer is at the other end of the topic. A unit usually
-        has several peers, so the base rule -- "only when the connection has a
-        single unit" -- would demand a name on nearly every call.
-        """
-        spec = self._dds.topic_named(key) if unit_name is None and isinstance(key, str) else None
-        if spec is not None:
-            speakers = self._speakers(spec)
-            if not speakers:
-                raise ValueError(f"topic {spec.name!r} has no peer at the other end in the DDS Interface")
-            if len(speakers) > 1:
-                raise ValueError(
-                    f"unit_name is required: topic {spec.name!r} has {list(speakers)} at the other end")
-            unit_name = speakers[0]
-        return super()._resolve_route(unit_name, key)
+        One route per TOPIC, whichever side published the sample. Interface
+        units are sides, not real senders, so every publisher of a topic shares
+        the route keyed by its first-listed one, and one subscription hears them
+        all. `unit_name` is optional; a name given must publish the topic.
 
-    def _route_class(self, unit_name: UnitName, selector: OpCode, route_key: RouteKey) -> None:
+        A route that could never deliver (a topic this unit does not subscribe,
+        or one no peer publishes) is refused here, or it would block forever.
         """
-        Samples arrive typed, so there is no class to parse with. Ask the DDS
-        Interface whether this route could ever deliver: a topic this unit does
-        not subscribe, or a unit that does not publish it, would block forever.
-        """
-        _unit_code, key = route_key
         spec = self._dds.topic_for(key)
         if not spec.subscribes:
             raise ValueError(
                 f"{self._dds.unit} does not subscribe {spec.name!r} in the DDS Interface (it only "
                 f"publishes it), so nothing could ever arrive on this route")
-        if unit_name not in spec.publishers:
+        if not spec.publishers:
+            raise ValueError(
+                f"no peer publishes {spec.name!r} in the DDS Interface, so nothing could ever "
+                f"arrive on this route")
+        if unit_name is not None and unit_name not in spec.publishers:
             raise ValueError(
                 f"{unit_name!r} does not publish {spec.name!r} in the DDS Interface; its "
                 f"publishers are {list(spec.publishers)}")
+        return super()._resolve_route(spec.publishers[0], key)
+
+    def _route_class(self, unit_name: UnitName, selector: OpCode, route_key: RouteKey) -> None:
+        """Samples arrive typed, so there is no class to parse with; `_resolve_route`
+        has already refused a route that could never deliver."""
+        return None
 
     # ------------------------------------------------------------------ #
     # Lifecycle
@@ -372,9 +368,9 @@ class DdsConnection(Connection):
         try:
             async for sample in reader.take_data_async():
                 try:
-                    # Interface units are sides, not real senders: every publishing side's route gets it.
-                    for unit_name in spec.publishers:
-                        self._dispatch_incoming(unit_name, spec.name, sample)
+                    # The topic's one route is keyed by its first publisher (see `_resolve_route`).
+                    if spec.publishers:
+                        self._dispatch_incoming(spec.publishers[0], spec.name, sample)
                 except Exception:
                     # One bad sample must not stop the topic.
                     logger.exception("DDS topic %s: dropping a sample that could not be routed", spec.name)
