@@ -92,8 +92,10 @@ const BUTTON_VARIANTS = {
   primary:
     'bg-sky-600 text-white hover:bg-sky-700 border border-sky-500/60 shadow-sm shadow-sky-950/40',
   ghost: 'text-slate-400 hover:text-slate-100 hover:bg-slate-800 border border-transparent',
+  // Quiet until pointed at: a red, filled trash can was the loudest thing in
+  // every header it sat in, while the actions beside it were ghosts.
   danger:
-    'bg-slate-800 text-rose-300 hover:bg-rose-950/60 hover:text-rose-200 border border-slate-700 hover:border-rose-900',
+    'text-slate-400 hover:bg-rose-950/60 hover:text-rose-300 border border-transparent hover:border-rose-900',
 };
 
 export function Button({ variant = 'default', icon: Icon, className, children, ...rest }) {

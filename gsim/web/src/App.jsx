@@ -27,6 +27,7 @@ import LinkOverview from './components/LinkOverview';
 import Console from './components/Console';
 import ConnectionModal from './components/ConnectionModal';
 import BehaviourModal from './components/BehaviourModal';
+import ConfirmDialog from './components/ConfirmDialog';
 import BehavioursPanel from './components/BehavioursPanel';
 import FilterModal from './components/FilterModal';
 import Resizer from './components/Resizer';
@@ -111,6 +112,8 @@ export default function App() {
   }, []);
   const [selection, setSelection] = useState(null);   // Inspector mode
   const [modal, setModal] = useState(null);           // null | {} | connection
+  // The connection awaiting a delete confirmation, or null.
+  const [pendingDelete, setPendingDelete] = useState(null);
   const [online, setOnline] = useState(false);
   // The WebSocket specifically, tracked apart from `online` (which only says
   // the HTTP API answered). The two are genuinely independent: a dropped feed
@@ -543,13 +546,7 @@ export default function App() {
             onSelect={setSelectedName}
             onCreate={() => setModal({})}
             onEdit={(connection) => setModal(connection)}
-            onDelete={(connection) =>
-              guard(async () => {
-                await api.deleteConnection(connection.name);
-                if (connection.name === selectedName) setSelectedName(null);
-                await refresh();
-              })
-            }
+            onDelete={setPendingDelete}
             onToggle={(connection) =>
               guard(async () => {
                 // `connecting` (still inside `unit.start()`, retrying a
@@ -707,6 +704,24 @@ export default function App() {
           }}
           onClose={() => setModal(null)}
         />
+      )}
+
+      {/* Deleting closes the link and takes its console rows, behaviours and
+          filters with it (runtime.delete), so it asks first. */}
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`Delete ${pendingDelete.name}?`}
+          confirmLabel="Delete"
+          onConfirm={async () => {
+            await api.deleteConnection(pendingDelete.name);
+            if (pendingDelete.name === selectedName) setSelectedName(null);
+            await refresh();
+          }}
+          onClose={() => setPendingDelete(null)}
+        >
+          This closes the connection and removes its console history, behaviours
+          and filters. It can't be undone.
+        </ConfirmDialog>
       )}
 
       {behaviourDraft && (

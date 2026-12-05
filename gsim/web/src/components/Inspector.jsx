@@ -108,7 +108,8 @@ function HeaderFact({ label, value, title, className }) {
  */
 function ByteScope({ schema, payload, children }) {
   const [activePath, setActivePath] = useState(null);
-  const [open, setOpen] = useState(() => readPref('byteView', true));
+  // Collapsed by default; the key is new so that default reaches everyone once.
+  const [open, setOpen] = useState(() => readPref('byteView.open', false));
   // A DDS topic travels as CDR, not as the IRS layout `encodePayload`
   // mirrors, so it gets no byte view rather than a wrong one.
   const byteView = schema.byte_view !== false;
@@ -119,7 +120,7 @@ function ByteScope({ schema, payload, children }) {
   const focus = useMemo(() => ({ activePath, setActivePath }), [activePath]);
 
   const toggle = () => {
-    writePref('byteView', !open);
+    writePref('byteView.open', !open);
     setOpen(!open);
   };
 
@@ -141,7 +142,6 @@ function ByteScope({ schema, payload, children }) {
       title={open ? 'Hide buffer preview' : 'Show buffer preview'}
       aria-expanded={open}
       onClick={toggle}
-      className="ml-auto"
     />
   );
 
@@ -309,10 +309,24 @@ function ComposeForm({
               {ruler}
 
               {/* Wraps, because at a narrow window the row used to break the
-                  Send button's own label onto two lines. */}
+                  Send button's own label onto two lines. Send leads on the
+                  left; Reset wipes the draft with no undo, so it sits apart at
+                  the far end as a ghost. */}
               <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-800 bg-slate-900 px-3 py-2">
-                {/* Left of Send: sending automatically is a variation on sending,
-                    and it carries the payload currently in this form. */}
+                {/* "Send", not "Send Message": the panel is already called
+                    Compose and the message is named at the top of it. */}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  icon={busy ? Loader2 : Send}
+                  disabled={busy || !unitName || !peerConnected || invalid > 0}
+                  title={peerConnected ? undefined : `${unitName || 'Peer'} is not connected`}
+                  className={cx('whitespace-nowrap', busy && '[&_svg]:animate-spin')}
+                >
+                  {busy ? 'Sending…' : 'Send'}
+                </Button>
+                {/* Beside Send: sending automatically is a variation on
+                    sending, and it carries the payload in this form. */}
                 <Button
                   icon={Repeat}
                   disabled={!unitName || invalid > 0}
@@ -326,21 +340,6 @@ function ComposeForm({
                     </span>
                   )}
                 </Button>
-                {/* "Send", not "Send Message": the panel is already called Compose
-                    and the message is named at the top of it. */}
-                <Button
-                  type="submit"
-                  variant="primary"
-                  icon={busy ? Loader2 : Send}
-                  disabled={busy || !unitName || !peerConnected || invalid > 0}
-                  title={peerConnected ? undefined : `${unitName || 'Peer'} is not connected`}
-                  className={cx('whitespace-nowrap', busy && '[&_svg]:animate-spin')}
-                >
-                  {busy ? 'Sending…' : 'Send'}
-                </Button>
-                <Button icon={RotateCcw} onClick={() => setPayload(defaultPayload(schema))}>
-                  Reset
-                </Button>
                 {flash && (
                   <span className="ml-1 text-body font-medium text-emerald-400">Sent ✓</span>
                 )}
@@ -349,7 +348,16 @@ function ComposeForm({
                     {invalid === 1 ? '1 invalid field' : `${invalid} invalid fields`}
                   </span>
                 )}
-                {rulerToggle}
+                <div className="ml-auto flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    icon={RotateCcw}
+                    onClick={() => setPayload(defaultPayload(schema))}
+                  >
+                    Reset
+                  </Button>
+                  {rulerToggle}
+                </div>
               </footer>
             </>
           )}
@@ -439,7 +447,7 @@ function LogDetails({ entry }) {
               </div>
               {ruler}
               {rulerToggle && (
-                <footer className="flex shrink-0 items-center border-t border-slate-800 bg-slate-900 px-3 py-2">
+                <footer className="flex shrink-0 items-center justify-end border-t border-slate-800 bg-slate-900 px-3 py-2">
                   {rulerToggle}
                 </footer>
               )}
