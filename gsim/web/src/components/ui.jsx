@@ -333,21 +333,17 @@ export function FieldRow({
 /**
  * A read-only field's value, as data rather than as a disabled input.
  *
- * Inspecting a received message used to render the compose form with
- * `disabled` on every control: greyed-out text boxes, and an enum that kept its
- * dropdown chevron -- an affordance promising something that could not happen.
- * A decode is a read-out, so it reads as one: tabular, with the hex
- * alongside because this is a hex protocol and that is the form the log
- * rows and the IRS documents both use.
+ * Boxed like the compose controls so each value visibly belongs to its label,
+ * but without hover/focus styling, since there is nothing to interact with.
+ * Shows exactly one representation of the value: the decoded one.
  */
-export function ValueCell({ text, hex: hexText, title }) {
+export function ValueCell({ text, title }) {
   return (
     <div
       title={title}
-      className="flex items-baseline gap-2 truncate px-2 font-mono text-[11px] text-slate-100 @4xl:text-[13px]"
+      className="tnum truncate rounded-md border border-slate-700 bg-slate-950/60 px-2 py-1 font-mono text-xs text-slate-100 @4xl:py-1.5 @4xl:text-sm"
     >
-      <span className="tnum truncate">{text}</span>
-      {hexText && <span className="shrink-0 text-[10px] text-slate-500">{hexText}</span>}
+      {text}
     </div>
   );
 }

@@ -45,14 +45,18 @@ import { api } from '../api';
  * separate and not something the user controls, which is also why the ruler
  * below does not draw it.
  */
-function HeaderBlock({ title, doc, unitCode, opCode, length, children }) {
+function HeaderBlock({ title, peer, doc, unitCode, opCode, length, aside, children }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
+            {peer}
+          </div>
           {doc && <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{doc}</p>}
         </div>
+        {aside && <div className="flex shrink-0 items-baseline gap-3">{aside}</div>}
       </div>
 
       {/* A DDS route key is a topic name, already the title; a DDS unit has no
@@ -149,7 +153,7 @@ function ByteScope({ schema, payload, children }) {
 }
 
 export default function Inspector({
-  connectionName, selection, peers, destination, onSent, onBehaviour, behaviour,
+  connectionName, selection, peers, destination, peerConnected, onSent, onBehaviour, behaviour,
   draftKey, drafts, children,
 }) {
   if (!selection) {
@@ -174,6 +178,7 @@ export default function Inspector({
       opCode={selection.opCode}
       peers={peers}
       destination={destination}
+      peerConnected={peerConnected}
       onSent={onSent}
       onBehaviour={onBehaviour}
       behaviour={behaviour}
@@ -189,7 +194,7 @@ export default function Inspector({
 /* Compose                                                             */
 /* ------------------------------------------------------------------ */
 function ComposeForm({
-  connectionName, opCode, peers, destination, onSent, onBehaviour, behaviour,
+  connectionName, opCode, peers, destination, peerConnected, onSent, onBehaviour, behaviour,
   draftKey, drafts,
 }) {
   const [schema, setSchema] = useState(null);
@@ -327,7 +332,8 @@ function ComposeForm({
                   type="submit"
                   variant="primary"
                   icon={busy ? Loader2 : Send}
-                  disabled={busy || !unitName || invalid > 0}
+                  disabled={busy || !unitName || !peerConnected || invalid > 0}
+                  title={peerConnected ? undefined : `${unitName || 'Peer'} is not connected`}
                   className={cx('whitespace-nowrap', busy && '[&_svg]:animate-spin')}
                 >
                   {busy ? 'Sending…' : 'Send'}
@@ -377,21 +383,26 @@ function LogDetails({ entry }) {
     return () => { cancelled = true; };
   }, [entry.unit_code, entry.op_code, entry.namespace]);
 
+  // A DDS route key is a topic name; an IRS one is an opcode int.
+  const isDds = typeof entry.op_code === 'string';
+  const peerFact = <HeaderFact label={isSent ? 'Destination' : 'Source'} value={entry.peer_name} />;
+  const time = (
+    <span className="tnum font-mono text-[10px] text-slate-500">{formatTime(entry.timestamp)}</span>
+  );
+
   const header = (length) => (
     <HeaderBlock
       title={entry.message_name}
+      peer={peerFact}
       doc={schema?.doc}
       unitCode={entry.unit_code}
       opCode={entry.op_code}
       length={length}
+      aside={time}
     >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        <HeaderFact label={isSent ? 'Destination' : 'Source'} value={entry.unit_name} />
+      {isDds && (
         <HeaderFact label="Connection" value={entry.connection_name} className="!text-slate-300" />
-        <span className="tnum font-mono text-[10px] text-slate-500">
-          {formatTime(entry.timestamp)}
-        </span>
-      </div>
+      )}
     </HeaderBlock>
   );
 

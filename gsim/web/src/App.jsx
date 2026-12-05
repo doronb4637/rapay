@@ -606,6 +606,7 @@ export default function App() {
             selection={selection}
             peers={peers}
             destination={destination}
+            peerConnected={Boolean(selected?.active_units?.includes(destination))}
             onSent={() => {}}
             draftKey={`${selectedName}:${destination}:${selection?.opCode}`}
             drafts={composeDrafts.current}

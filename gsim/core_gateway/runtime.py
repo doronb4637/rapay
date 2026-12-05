@@ -85,6 +85,7 @@ class LogEntry:
     direction: str          # "sent" | "received"
     connection_name: str    # which GSim connection owns this entry (the console is global)
     unit_name: str          # OUR name when sent, the SENDER's configured name when received
+    peer_name: str          # the other end: the destination peer when sent, the sender when received
     unit_code: int          # the sending unit's code -- ours on send, theirs on receive
     op_code: int | str      # an IRS opcode, or a DDS topic name
     message_name: str
@@ -103,6 +104,7 @@ class LogEntry:
             "direction": self.direction,
             "connection_name": self.connection_name,
             "unit_name": self.unit_name,
+            "peer_name": self.peer_name,
             "unit_code": self.unit_code,
             "namespace": self.namespace,
             "op_code": self.op_code,
@@ -369,7 +371,7 @@ class PreparedSend:
         return self.runtime._log(  # type: ignore[return-value]
             self.record, "sent", self.record.name, self.record.own_unit_code,
             self.op_code, self.message_name, self.payload, None,
-            namespace=self.namespace,
+            namespace=self.namespace, peer_name=self.unit_name,
         )
 
 
@@ -945,8 +947,12 @@ class GSimRuntime:
 
     def _log(self, record: ConnectionRecord, direction: str, unit_name: str, unit_code: int,
              op_code: int | str, message_name: str, payload: dict[str, Any] | None,
-             error: str | None, namespace: str | None = None) -> LogEntry | None:
+             error: str | None, namespace: str | None = None,
+             peer_name: str | None = None) -> LogEntry | None:
         """Record one message and stream it. `None` if a filter rejected it.
+
+        `peer_name` is the destination of a sent message; a received one's peer
+        is its sender, `unit_name`, so it is left out.
 
         Every SENT message, unconditionally -- only the received direction can
         be filtered, so the send path may treat the return as non-optional.
@@ -977,6 +983,7 @@ class GSimRuntime:
             direction=direction,
             connection_name=record.name,
             unit_name=unit_name,
+            peer_name=peer_name or unit_name,
             unit_code=unit_code,
             op_code=op_code,
             message_name=message_name,

@@ -178,17 +178,6 @@ function IndexBadge({ index }) {
 /* ------------------------------------------------------------------ */
 /* Scalars                                                             */
 /* ------------------------------------------------------------------ */
-/** An integer's hex form, at its own width -- `0x2A` for a byte, `0x002A` for
- *  a uint16 -- so the number of digits says how wide the field is. */
-function hexFor(node, value) {
-  if (node.numeric === 'float') return null;
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return null;
-  const digits = Math.max(2, (node.byte_size ?? 1) * 2);
-  const unsigned = numeric < 0 ? numeric >>> 0 : numeric;
-  return `0x${Math.trunc(unsigned).toString(16).toUpperCase().padStart(digits, '0')}`;
-}
-
 /** Text size and padding of every control inside a `FieldRow`. */
 const ROW_CONTROL = '!px-2 !py-1 @4xl:!py-1.5 @4xl:text-sm';
 
@@ -241,7 +230,6 @@ function ScalarField({ node, value, onChange, readOnly, hint, path = [] }) {
       {readOnly ? (
         <ValueCell
           text={value === '' || value === null || value === undefined ? '—' : String(value)}
-          hex={hexFor(node, value)}
           title={type}
         />
       ) : (
@@ -379,13 +367,8 @@ function EnumField({ node, value, onChange, readOnly, path = [] }) {
       {...rowProps}
     >
       {readOnly ? (
-        // A decoded enum is a name and a number, not a dropdown you cannot
-        // open -- the chevron on a disabled <select> promised an interaction
-        // that could never happen.
-        <ValueCell
-          text={member ? `${member.name} · ${member.value}` : String(value ?? '—')}
-          title={node.enum}
-        />
+        // A disabled <select> keeps a chevron that promises an interaction.
+        <ValueCell text={member ? member.name : String(value ?? '—')} title={node.enum} />
       ) : (
         <Select
           id={id}
@@ -397,7 +380,7 @@ function EnumField({ node, value, onChange, readOnly, path = [] }) {
           {hasUnsetOption(node.options) && <option value="">— unset —</option>}
           {node.options.map((option) => (
             <option key={option.value} value={option.value}>
-              {option.name} · {option.value}
+              {option.name}
             </option>
           ))}
         </Select>
@@ -670,7 +653,7 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
         // card per byte was most of what made a 9-item array feel heavy. A
         // wrapped row of small chips shows the same values in a fraction of
         // the height.
-        <div className="flex flex-wrap gap-1.5 py-0.5">
+        <div className="flex flex-wrap gap-x-3 gap-y-1.5 py-0.5">
           {items.map((item, index) => (
             <CompactArrayItem
               key={index}
@@ -729,6 +712,10 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
  * without the label/hint chrome those carry (the array's own header already
  * says what these are; only the index is per-item information).
  */
+// One fixed box for every item, so a row of values stays a grid instead of
+// each box resizing with what it shows.
+const ITEM_BOX = 'w-24 shrink-0';
+
 function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, path = [] }) {
   const isEnum = node.kind === 'enum';
   const resolved = React.useMemo(
@@ -737,19 +724,21 @@ function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, pa
   );
   const { active, rowProps, focusProps } = useFieldFocus(path);
   const member = isEnum ? node.options.find((option) => option.value === resolved) : null;
+  const text = isEnum ? (member?.name ?? String(value ?? '—')) : String(value ?? '—');
 
   return (
-    <div
-      {...rowProps}
-      className={cx(
-        'flex items-center gap-1 rounded-md border py-0.5 pl-1.5 pr-1 transition-colors',
-        active ? 'border-sky-600/70 bg-sky-500/10' : 'border-slate-800 bg-slate-950/40',
-      )}
-    >
-      <span className="font-mono text-[9px] text-slate-500">{index}</span>
+    // The index sits outside the value box so it never reads as part of the value.
+    <div {...rowProps} className="flex items-center gap-1">
+      <span className={cx('font-mono text-[10px]', active ? 'text-sky-400' : 'text-slate-500')}>{index}</span>
       {readOnly ? (
-        <span className="tnum px-1 font-mono text-[10px] text-slate-100">
-          {isEnum ? (member?.name ?? String(value ?? '—')) : String(value ?? '—')}
+        <span
+          title={text}
+          className={cx(
+            ITEM_BOX, 'tnum truncate rounded border px-1.5 py-1 text-center font-mono text-xs text-slate-100 transition-colors',
+            active ? 'border-sky-600/70 bg-sky-500/10' : 'border-slate-700 bg-slate-950/60',
+          )}
+        >
+          {text}
         </span>
       ) : isEnum ? (
         <select
@@ -758,7 +747,7 @@ function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, pa
           {...focusProps}
           onChange={(event) => onChange(enumChoice(event.target.value))}
           className={cx(
-            'rounded border border-slate-700 bg-slate-950/60 py-0.5 pl-1 pr-5 text-[10px] text-slate-100',
+            ITEM_BOX, 'truncate rounded border border-slate-700 bg-slate-950/60 py-1 pl-1.5 pr-5 text-xs text-slate-100',
             'cursor-pointer appearance-none transition-colors hover:border-slate-600',
             'focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/40',
           )}
@@ -776,8 +765,7 @@ function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, pa
           value={value}
           onChange={onChange}
           title={node.dtype}
-          className="tnum !px-1 !py-0.5 text-center @4xl:text-sm"
-          style={{ width: `${controlChars(node)}ch` }}
+          className={cx(ITEM_BOX, 'tnum !px-1 !py-1 text-center text-xs @4xl:text-sm')}
           {...focusProps}
         />
       )}

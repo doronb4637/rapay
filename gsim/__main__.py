@@ -20,6 +20,7 @@ from urllib.request import urlopen
 import uvicorn
 
 from gsim.api.app import create_app
+from gsim.core_gateway import get_runtime
 
 #: Native window / taskbar icon. Must be a real .ico container -- pywebview's
 #: WinForms backend loads it via `System.Drawing.Icon(path)`, which rejects a
@@ -206,11 +207,12 @@ def main() -> None:
     _wait_until_up(port)
     webview.create_window("GSim — Generic Simulator", f"http://127.0.0.1:{port}",
                           width=1440, height=900, x=100, y=50, js_api=Api())
-    # Blocks until the window closes; the daemon server thread then dies with
-    # the process, and the app's lifespan shutdown tears down every connection.
-    # `icon` replaces the interpreter's default Python logo in the title bar
-    # and taskbar (pywebview >= 5).
+    # Blocks until the window closes. `icon` replaces the interpreter's default
+    # Python logo in the title bar and taskbar (pywebview >= 5).
     webview.start(icon=str(ICON) if ICON.is_file() else None)
+    # The daemon server thread is killed, not stopped, so its lifespan teardown
+    # never runs; a still-open DDS participant would then hang interpreter exit.
+    get_runtime().shutdown()
 
 
 if __name__ == "__main__":
