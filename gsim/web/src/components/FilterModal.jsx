@@ -202,13 +202,13 @@ export default function FilterModal({
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-4 py-3">
           <ArrowDownLeft size={14} className="text-emerald-400" />
-          <h2 className="shrink-0 text-sm font-semibold text-slate-100">Received filters</h2>
+          <h2 className="shrink-0 text-title font-semibold text-slate-100">Received filters</h2>
 
           {!oneConnection && (
             <Select
               value={connectionName ?? ''}
               onChange={(event) => setConnectionName(event.target.value)}
-              className="!w-auto !py-1 text-[11px]"
+              className="!w-auto !py-1 text-body"
             >
               {connections.map((entry) => (
                 <option key={entry.name} value={entry.name}>{entry.name}</option>
@@ -220,7 +220,7 @@ export default function FilterModal({
             {/* The total, always visible: this dialog is allowed to drop
                 messages precisely because it never stops saying how many. */}
             {totalDropped > 0 && (
-              <span className="tnum font-mono text-[11px] text-slate-500">
+              <span className="tnum font-mono text-body text-slate-500">
                 {totalDropped.toLocaleString()} dropped
               </span>
             )}
@@ -242,13 +242,13 @@ export default function FilterModal({
             <div className="shrink-0 space-y-1.5 px-2 py-2">
               {units.length > 1 && (
                 <label className="flex items-center gap-1.5">
-                  <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-slate-500">
+                  <span className="shrink-0 text-meta font-medium text-slate-500">
                     From
                   </span>
                   <Select
                     value={unit}
                     onChange={(event) => setUnit(event.target.value)}
-                    className="!py-1 text-[11px]"
+                    className="!py-1 text-body"
                   >
                     <option value="">All units</option>
                     {units.map((name) => (
@@ -266,7 +266,7 @@ export default function FilterModal({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Name, unit or opcode…"
-                  className="!py-1 pl-7 text-[11px]"
+                  className="!py-1 pl-7 text-body"
                 />
               </div>
             </div>
@@ -305,17 +305,17 @@ export default function FilterModal({
                             className={cx('h-1.5 w-1.5', !rowFilter && 'opacity-0')}
                           />
                           <div className="min-w-0 flex-1">
-                            <div className={cx('truncate font-mono text-[11px]',
+                            <div className={cx('truncate font-mono text-body',
                               isActive ? 'text-sky-300' : 'text-slate-200')}>
                               {row.name}
                             </div>
-                            <div className="truncate font-mono text-[9px] text-slate-500">
+                            <div className="truncate font-mono text-meta text-slate-500">
                               {row.unit_name} · {row.op_code_hex}
                             </div>
                           </div>
                           {rowFilter?.dropped > 0 && (
                             <span
-                              className="tnum shrink-0 font-mono text-[10px] text-amber-500/90"
+                              className="tnum shrink-0 font-mono text-meta text-amber-500/90"
                               title={`${rowFilter.dropped} dropped, ${rowFilter.logged} logged`}
                             >
                               {rowFilter.dropped.toLocaleString()}
@@ -342,26 +342,26 @@ export default function FilterModal({
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="min-h-0 flex-1 overflow-y-auto p-4">
                 <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-sm font-semibold text-slate-100">
+                  <span className="font-mono text-title font-semibold text-slate-100">
                     {selected.name}
                   </span>
                   <Badge tone="emerald">
                     <span title={hexTitle(selected.op_code, 'opCode')}>{selected.op_code_hex}</span>
                   </Badge>
                   {saved && (
-                    <span className="tnum ml-auto font-mono text-[10px] text-slate-500">
+                    <span className="tnum ml-auto font-mono text-meta text-slate-500">
                       {saved.dropped.toLocaleString()} dropped ·{' '}
                       {saved.logged.toLocaleString()} logged
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 font-mono text-[10px] text-slate-500">
+                <p className="mt-0.5 font-mono text-meta text-slate-500">
                   from {selected.unit_name} · unit {`0x${selected.unit_code.toString(16).toUpperCase().padStart(2, '0')}`}
                   {' · '}{selected.field_count} field{selected.field_count === 1 ? '' : 's'}
                 </p>
 
                 {/* ------------------------------------------- log this when */}
-                <h3 className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <h3 className="mt-4 text-body font-semibold text-slate-400">
                   Log this message
                 </h3>
                 <div className="mt-1.5 flex flex-col gap-0.5" role="radiogroup" aria-label="Log this message">
@@ -390,7 +390,7 @@ export default function FilterModal({
                               : null,
                           }))}
                         />
-                        <span className={cx('text-[11px]', on ? 'text-slate-100' : 'text-slate-400')}>
+                        <span className={cx('text-body', on ? 'text-slate-100' : 'text-slate-400')}>
                           {mode.label}
                         </span>
                         {mode.value === 'field-change' && draft.mode === 'field-change' && (
@@ -399,7 +399,7 @@ export default function FilterModal({
                             onChange={(event) =>
                               setDraft((current) => ({ ...current, change_field: event.target.value }))}
                             onClick={(event) => event.preventDefault()}
-                            className="!w-auto !py-0.5 !text-[10px]"
+                            className="!w-auto !py-0.5 !text-meta"
                           >
                             {targets.map((target) => (
                               <option key={target.path} value={target.path}>{target.path}</option>
@@ -407,7 +407,7 @@ export default function FilterModal({
                           </Select>
                         )}
                         {on && mode.value !== 'all' && saved?.dropped_by_change > 0 && (
-                          <span className="tnum ml-auto font-mono text-[10px] text-amber-500/90">
+                          <span className="tnum ml-auto font-mono text-meta text-amber-500/90">
                             {saved.dropped_by_change.toLocaleString()} held back
                           </span>
                         )}
@@ -416,14 +416,14 @@ export default function FilterModal({
                   })}
                 </div>
                 {draft.mode === 'change' && (
-                  <p className="mt-1 pl-2 text-[10px] leading-snug text-slate-500">
+                  <p className="mt-1 pl-2 text-meta leading-snug text-slate-500">
                     Compares the whole message, arrays included.
                   </p>
                 )}
 
                 {/* -------------------------------------------------- rules */}
                 <div className="mt-4 flex items-center gap-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <h3 className="text-body font-semibold text-slate-400">
                     Rules
                   </h3>
                   <Button
@@ -440,7 +440,7 @@ export default function FilterModal({
                 </div>
 
                 {draft.rules.length === 0 ? (
-                  <p className="mt-1.5 rounded-md border border-dashed border-slate-800 px-3 py-3 text-[10px] leading-relaxed text-slate-500">
+                  <p className="mt-1.5 rounded-md border border-dashed border-slate-800 px-3 py-3 text-meta leading-relaxed text-slate-500">
                     {ruleTargets.length === 0
                       ? `Every field of ${selected.name} is a struct or a repeating array, so there is nothing a rule can compare. Watch it for changes instead.`
                       : 'No rules — every arrival qualifies. Add one to keep or drop messages by what a field holds.'}
@@ -468,17 +468,17 @@ export default function FilterModal({
                           <Select
                             value={rule.action}
                             onChange={(event) => editRule(index, { action: event.target.value })}
-                            className={cx('!w-[4.5rem] !py-0.5 !text-[10px] !font-semibold',
+                            className={cx('!w-[4.5rem] !py-0.5 !text-meta !font-semibold',
                               keep ? '!text-emerald-300' : '!text-slate-300')}
                           >
                             <option value="drop">Drop</option>
                             <option value="keep">Keep</option>
                           </Select>
-                          <span className="shrink-0 text-[10px] text-slate-500">when</span>
+                          <span className="shrink-0 text-meta text-slate-500">when</span>
                           <Select
                             value={rule.path}
                             onChange={(event) => editRule(index, { path: event.target.value })}
-                            className="!w-auto !min-w-0 !flex-1 !py-0.5 !text-[10px]"
+                            className="!w-auto !min-w-0 !flex-1 !py-0.5 !text-meta"
                           >
                             {ruleTargets.map((entry) => (
                               <option key={entry.path} value={entry.path}>{entry.path}</option>
@@ -487,7 +487,7 @@ export default function FilterModal({
                           <Select
                             value={rule.op}
                             onChange={(event) => editRule(index, { op: event.target.value })}
-                            className="!w-[4.5rem] !py-0.5 !text-[10px]"
+                            className="!w-[4.5rem] !py-0.5 !text-meta"
                           >
                             {operatorsFor(target).map((operator) => (
                               <option key={operator.value} value={operator.value}>
@@ -501,7 +501,7 @@ export default function FilterModal({
                               onChange={(event) => editRule(index, {
                                 value: controlValue(control, event.target.value),
                               })}
-                              className="!w-28 !py-0.5 !text-[10px]"
+                              className="!w-28 !py-0.5 !text-meta"
                             >
                               {control.options.map((option) => (
                                 <option key={option.name} value={option.name}>{option.name}</option>
@@ -516,14 +516,14 @@ export default function FilterModal({
                               onChange={(event) => editRule(index, {
                                 value: controlValue(control, event.target.value),
                               })}
-                              className="!w-20 !py-0.5 !text-[10px]"
+                              className="!w-20 !py-0.5 !text-meta"
                             />
                           )}
                           {/* What this rule is actually doing. The number is
                               the whole argument for letting a filter drop
                               anything at all. */}
                           <span
-                            className={cx('tnum w-12 shrink-0 text-right font-mono text-[10px]',
+                            className={cx('tnum w-12 shrink-0 text-right font-mono text-meta',
                               keep ? 'text-emerald-500/80' : 'text-amber-500/90')}
                             title={savedRule
                               ? `${savedRule.hits} messages ${keep ? 'kept' : 'dropped'} by this rule`
@@ -545,7 +545,7 @@ export default function FilterModal({
                 {/* The combination rule, stated where it applies. Two keeps and
                     a drop is otherwise a guess. */}
                 {draft.rules.length > 1 && (
-                  <p className="mt-2 text-[10px] leading-snug text-slate-500">
+                  <p className="mt-2 text-meta leading-snug text-slate-500">
                     Drop wins. If any Keep rule exists, a message must match one to be logged.
                   </p>
                 )}
@@ -553,7 +553,7 @@ export default function FilterModal({
                 {error && (
                   <div className="mt-3 flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
                     <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-                    <pre className="min-w-0 whitespace-pre-wrap font-mono text-[11px] text-rose-300">
+                    <pre className="min-w-0 whitespace-pre-wrap font-mono text-body text-rose-300">
                       {error}
                     </pre>
                   </div>
@@ -582,7 +582,7 @@ export default function FilterModal({
                     doing anything yet -- said plainly rather than implied by a
                     button state nobody reads. */}
                 {dirty && (
-                  <span className="text-[10px] text-amber-400">Not applied yet</span>
+                  <span className="text-meta text-amber-400">Not applied yet</span>
                 )}
                 <Button
                   variant="primary"

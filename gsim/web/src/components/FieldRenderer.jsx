@@ -71,7 +71,7 @@ export default function FieldRenderer({
     default:
       return (
         <Field label={node.name} type="unsupported">
-          <div className="rounded-md border border-amber-900/60 bg-amber-950/30 px-2.5 py-1.5 text-[11px] text-amber-300">
+          <div className="rounded-md border border-amber-900/60 bg-amber-950/30 px-2.5 py-1.5 text-body text-amber-300">
             No widget for this IRS field type ({node.python_type}).
           </div>
         </Field>
@@ -114,31 +114,19 @@ function useFieldFocus(path) {
  * new box on top of it. Without this, three levels of nesting was three
  * levels of border+padding, and the actual fields drowned in chrome.
  */
-function Group({ icon: Icon, name, type, meta, depth, tone = 'slate', children, actions, badge }) {
-  const iconTone = tone === 'sky' ? 'text-sky-500' : 'text-slate-500';
-
+function Group({ icon: Icon, name, type, meta, depth, children, actions, badge }) {
   if (depth > 0) {
     return (
       <div className="typed flex min-w-0 flex-col gap-1">
-        <div
-          className={cx(
-            'typed-head flex items-center gap-2 border-b pb-1',
-            tone === 'sky' ? 'border-sky-900/40' : 'border-slate-800/70',
-          )}
-        >
+        <div className="typed-head flex items-center gap-2 border-b border-slate-800/70 pb-1">
           {badge}
-          {Icon && <Icon size={11} className={cx('shrink-0', iconTone)} />}
-          {name && <span className="truncate text-[11px] font-semibold text-slate-300 @4xl:text-[13px]">{name}</span>}
+          {Icon && <Icon size={11} className="shrink-0 text-slate-500" />}
+          {name && <span className="truncate text-body font-semibold text-slate-300">{name}</span>}
           {type && <Badge tone="slate" className="type-tag">{type}</Badge>}
-          {meta && <span className="truncate text-[10px] text-slate-500">{meta}</span>}
+          {meta && <span className="truncate text-meta text-slate-500">{meta}</span>}
           <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
         </div>
-        <div
-          className={cx(
-            'flex flex-col border-l pl-2',
-            tone === 'sky' ? 'border-sky-900/30' : 'border-slate-800/60',
-          )}
-        >
+        <div className="flex flex-col border-l border-slate-800/60 pl-2">
           {children}
         </div>
       </div>
@@ -146,18 +134,13 @@ function Group({ icon: Icon, name, type, meta, depth, tone = 'slate', children, 
   }
 
   return (
-    <div
-      className={cx(
-        'typed rounded-lg border',
-        tone === 'sky' ? 'border-sky-900/50 bg-sky-950/20' : 'border-slate-700/70 bg-slate-900/40',
-      )}
-    >
+    <div className="typed rounded-lg border border-slate-700/70 bg-slate-900/40">
       <div className="typed-head flex items-center gap-2 border-b border-slate-800/80 px-2.5 py-1">
         {badge}
-        {Icon && <Icon size={12} className={cx('shrink-0', iconTone)} />}
-        {name && <span className="truncate text-[11px] font-semibold text-slate-200 @4xl:text-[13px]">{name}</span>}
+        {Icon && <Icon size={12} className="shrink-0 text-slate-500" />}
+        {name && <span className="truncate text-body font-semibold text-slate-200">{name}</span>}
         {type && <Badge tone="slate" className="type-tag">{type}</Badge>}
-        {meta && <span className="truncate text-[10px] text-slate-500">{meta}</span>}
+        {meta && <span className="truncate text-meta text-slate-500">{meta}</span>}
         <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
       </div>
       <div className="flex flex-col p-1.5">{children}</div>
@@ -168,7 +151,7 @@ function Group({ icon: Icon, name, type, meta, depth, tone = 'slate', children, 
 /** Small "#N" chip -- an array item's position, shown in its merged header. */
 function IndexBadge({ index }) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-800 px-1 py-px font-mono text-[10px] text-slate-400">
+    <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-slate-800 px-1 py-px font-mono text-meta text-slate-400">
       <Hash size={9} className="text-slate-600" />
       {index}
     </span>
@@ -179,7 +162,7 @@ function IndexBadge({ index }) {
 /* Scalars                                                             */
 /* ------------------------------------------------------------------ */
 /** Text size and padding of every control inside a `FieldRow`. */
-const ROW_CONTROL = '!px-2 !py-1 @4xl:!py-1.5 @4xl:text-sm';
+const ROW_CONTROL = '!px-2 !py-1 @4xl:!py-1.5';
 
 /** A number input that says what is wrong with its value as it is typed. */
 function NumberInput({ node, value, onChange, className, ...rest }) {
@@ -207,7 +190,7 @@ function NumberInput({ node, value, onChange, className, ...rest }) {
           else onChange(raw === '' ? '' : Number(raw));
         }}
       />
-      {error && <span role="alert" className="text-[10px] text-rose-400">{error}</span>}
+      {error && <span role="alert" className="text-meta text-rose-400">{error}</span>}
     </div>
   );
 }
@@ -580,7 +563,6 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
       type={`${node.item_label}[${items.length}]`}
       meta={meta}
       depth={depth}
-      tone="sky"
       actions={
         growable && (
           <button
@@ -597,7 +579,7 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
                 : undefined
             }
             className={cx(
-              'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors',
+              'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-meta font-medium transition-colors',
               'focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500',
               full
                 ? 'cursor-not-allowed border-slate-700 bg-slate-800/60 text-slate-500'
@@ -611,7 +593,7 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
       }
     >
       {items.length === 0 ? (
-        <p className="px-1 py-1.5 text-center text-[11px] text-slate-500">
+        <p className="px-1 py-1.5 text-center text-body text-slate-500">
           {growable ? `Empty — use “Add ${node.item_label}”.` : 'Empty.'}
         </p>
       ) : node.item.kind === 'struct' || node.item.kind === 'bitfield' ? (
@@ -675,7 +657,7 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
           >
             <div className="flex items-center gap-2 border-b border-slate-800/70 px-2 py-1">
               <Hash size={10} className="text-slate-600" />
-              <span className="font-mono text-[10px] text-slate-500">
+              <span className="font-mono text-meta text-slate-500">
                 {node.item_label} [{index}]
               </span>
               {growable && (
@@ -729,12 +711,12 @@ function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, pa
   return (
     // The index sits outside the value box so it never reads as part of the value.
     <div {...rowProps} className="flex items-center gap-1">
-      <span className={cx('font-mono text-[10px]', active ? 'text-sky-400' : 'text-slate-500')}>{index}</span>
+      <span className={cx('font-mono text-meta', active ? 'text-sky-400' : 'text-slate-500')}>{index}</span>
       {readOnly ? (
         <span
           title={text}
           className={cx(
-            ITEM_BOX, 'tnum truncate rounded border px-1.5 py-1 text-center font-mono text-xs text-slate-100 transition-colors',
+            ITEM_BOX, 'tnum truncate rounded border px-1.5 py-1 text-center font-mono text-body text-slate-100 transition-colors',
             active ? 'border-sky-600/70 bg-sky-500/10' : 'border-slate-700 bg-slate-950/60',
           )}
         >
@@ -747,7 +729,7 @@ function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, pa
           {...focusProps}
           onChange={(event) => onChange(enumChoice(event.target.value))}
           className={cx(
-            ITEM_BOX, 'truncate rounded border border-slate-700 bg-slate-950/60 py-1 pl-1.5 pr-5 text-xs text-slate-100',
+            ITEM_BOX, 'truncate rounded border border-slate-700 bg-slate-950/60 py-1 pl-1.5 pr-5 text-body text-slate-100',
             'cursor-pointer appearance-none transition-colors hover:border-slate-600',
             'focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/40',
           )}
@@ -765,7 +747,7 @@ function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, pa
           value={value}
           onChange={onChange}
           title={node.dtype}
-          className={cx(ITEM_BOX, 'tnum !px-1 !py-1 text-center text-xs @4xl:text-sm')}
+          className={cx(ITEM_BOX, 'tnum !px-1 !py-1 text-center text-body')}
           {...focusProps}
         />
       )}

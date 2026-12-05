@@ -51,10 +51,10 @@ function HeaderBlock({ title, peer, doc, unitCode, opCode, length, aside, childr
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
+            <h3 className="text-title font-semibold text-slate-100">{title}</h3>
             {peer}
           </div>
-          {doc && <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{doc}</p>}
+          {doc && <p className="mt-0.5 text-body leading-snug text-slate-500">{doc}</p>}
         </div>
         {aside && <div className="flex shrink-0 items-baseline gap-3">{aside}</div>}
       </div>
@@ -66,7 +66,7 @@ function HeaderBlock({ title, peer, doc, unitCode, opCode, length, aside, childr
           <HeaderStat label="unitCode" value={hex(unitCode, 2)} title={hexTitle(unitCode, 'unitCode')} />
           <HeaderStat label="opCode" value={hex(opCode)} title={hexTitle(opCode, 'opCode')} />
           {length !== null && (
-            <HeaderStat label="length" value={`${length} B`} title="Payload size, excluding core's framing header" />
+            <HeaderStat label="Length" value={`${length} B`} title="Payload size, excluding core's framing header" />
           )}
         </dl>
       )}
@@ -79,8 +79,8 @@ function HeaderBlock({ title, peer, doc, unitCode, opCode, length, aside, childr
 function HeaderStat({ label, value, title }) {
   return (
     <div className="flex items-baseline gap-1.5" title={title}>
-      <dt className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{label}</dt>
-      <dd className="tnum font-mono text-[11px] text-slate-200">{value}</dd>
+      <dt className="text-meta font-medium text-slate-500">{label}</dt>
+      <dd className="tnum font-mono text-body text-slate-200">{value}</dd>
     </div>
   );
 }
@@ -89,10 +89,10 @@ function HeaderStat({ label, value, title }) {
 function HeaderFact({ label, value, title, className }) {
   return (
     <div className="flex min-w-0 items-baseline gap-1.5">
-      <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-slate-500">
+      <span className="shrink-0 text-meta font-medium text-slate-500">
         {label}
       </span>
-      <span className={cx('truncate font-mono text-[11px] text-slate-200', className)} title={title}>
+      <span className={cx('truncate font-mono text-body text-slate-200', className)} title={title}>
         {value}
       </span>
     </div>
@@ -262,7 +262,7 @@ function ComposeForm({
         {error ? (
           <EmptyState icon={AlertCircle}>{error}</EmptyState>
         ) : (
-          <div className="flex flex-1 items-center justify-center gap-2 text-xs text-slate-500">
+          <div className="flex flex-1 items-center justify-center gap-2 text-body text-slate-500">
             <Loader2 size={14} className="animate-spin" />
             Loading schema…
           </div>
@@ -298,7 +298,7 @@ function ComposeForm({
                   {error && (
                     <div className="flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
                       <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-                      <pre className="min-w-0 whitespace-pre-wrap font-mono text-[11px] text-rose-300">
+                      <pre className="min-w-0 whitespace-pre-wrap font-mono text-body text-rose-300">
                         {error}
                       </pre>
                     </div>
@@ -321,7 +321,7 @@ function ComposeForm({
                 >
                   Behaviour
                   {behaviour && (
-                    <span className="ml-0.5 font-mono text-[10px] opacity-70">
+                    <span className="ml-0.5 font-mono text-meta opacity-70">
                       {behaviour.interval}s
                     </span>
                   )}
@@ -342,10 +342,10 @@ function ComposeForm({
                   Reset
                 </Button>
                 {flash && (
-                  <span className="ml-1 text-[11px] font-medium text-emerald-400">Sent ✓</span>
+                  <span className="ml-1 text-body font-medium text-emerald-400">Sent ✓</span>
                 )}
                 {invalid > 0 && (
-                  <span className="ml-1 text-[11px] font-medium text-rose-400">
+                  <span className="ml-1 text-body font-medium text-rose-400">
                     {invalid === 1 ? '1 invalid field' : `${invalid} invalid fields`}
                   </span>
                 )}
@@ -387,7 +387,7 @@ function LogDetails({ entry }) {
   const isDds = typeof entry.op_code === 'string';
   const peerFact = <HeaderFact label={isSent ? 'Destination' : 'Source'} value={entry.peer_name} />;
   const time = (
-    <span className="tnum font-mono text-[10px] text-slate-500">{formatTime(entry.timestamp)}</span>
+    <span className="tnum font-mono text-meta text-slate-500">{formatTime(entry.timestamp)}</span>
   );
 
   const header = (length) => (
@@ -418,7 +418,7 @@ function LogDetails({ entry }) {
       {entry.error && (
         <div className="m-3 mb-0 flex shrink-0 items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
           <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-          <span className="font-mono text-[11px] text-rose-300">{entry.error}</span>
+          <span className="font-mono text-body text-rose-300">{entry.error}</span>
         </div>
       )}
 
@@ -449,7 +449,7 @@ function LogDetails({ entry }) {
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
           {header(null)}
-          <pre className="shrink-0 overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3 font-mono text-[11px] text-slate-300">
+          <pre className="shrink-0 overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3 font-mono text-body text-slate-300">
             {JSON.stringify(entry.payload, null, 2)}
           </pre>
         </div>

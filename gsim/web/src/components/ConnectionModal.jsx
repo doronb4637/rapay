@@ -433,7 +433,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
         className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-slate-950/70"
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-4 py-3">
-          <h2 className="text-sm font-semibold text-slate-100">
+          <h2 className="text-title font-semibold text-slate-100">
             {initial ? 'Edit Connection' : 'New Connection'}
           </h2>
           <IconButton icon={X} title="Close" onClick={onClose} className="ml-auto" />
@@ -536,10 +536,10 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                   </Select>
                 </Field>
                 {ddsError && (
-                  <p className="font-mono text-[11px] text-rose-300">{ddsError}</p>
+                  <p className="font-mono text-body text-rose-300">{ddsError}</p>
                 )}
                 {chosenUnit && (
-                  <p className="font-mono text-[10px] leading-relaxed text-slate-500">
+                  <p className="font-mono text-meta leading-relaxed text-slate-500">
                     publishes {chosenUnit.publish.join(', ') || '—'}
                     <br />
                     subscribes {chosenUnit.subscribe.join(', ') || '—'}
@@ -708,7 +708,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
             {error && (
               <div className="flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
                 <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-                <pre className="min-w-0 whitespace-pre-wrap font-mono text-[11px] text-rose-300">
+                <pre className="min-w-0 whitespace-pre-wrap font-mono text-body text-rose-300">
                   {error}
                 </pre>
               </div>
@@ -747,11 +747,11 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
 function Section({ title, hint, badge, action, children }) {
   return (
     <fieldset className="rounded-lg border border-slate-800 bg-slate-950/40 p-3">
-      <legend className="flex items-center gap-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+      <legend className="flex items-center gap-2 px-1 text-body font-semibold text-slate-400">
         {title}
         {badge}
       </legend>
-      {hint && <p className="mb-2 text-[10px] text-slate-500">{hint}</p>}
+      {hint && <p className="mb-2 text-meta text-slate-500">{hint}</p>}
       <div className="flex flex-col gap-2.5">{children}</div>
       {action && <div className="mt-2.5">{action}</div>}
     </fieldset>
@@ -777,7 +777,7 @@ function StructureList({ label, entries, onChange, onBrowse }) {
     <div className="flex flex-col gap-1.5">
       {label && (
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+          <span className="text-meta font-medium text-slate-500">
             {label}
           </span>
           <AddButton onClick={() => onChange((list) => [...list, ''])}>Add module</AddButton>
@@ -830,7 +830,7 @@ function PeerEchoFields({ peer, onChange }) {
     // screen taught nothing the second time.
     <div className="flex items-end gap-2 border-t border-slate-800/70 pt-2">
       <span
-        className="mb-1.5 w-24 shrink-0 text-[10px] font-medium uppercase leading-tight tracking-wider text-slate-500"
+        className="mb-1.5 w-24 shrink-0 text-meta font-medium leading-tight text-slate-500"
         title="Blank inherits this connection's Echo settings"
       >
         Echo override
@@ -862,7 +862,7 @@ function AddButton({ onClick, children }) {
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/60 px-2 py-1 text-[10px] font-medium text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500"
+      className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/60 px-2 py-1 text-meta font-medium text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500"
     >
       <Plus size={11} />
       {children}

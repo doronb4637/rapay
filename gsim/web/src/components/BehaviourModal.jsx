@@ -245,12 +245,12 @@ export default function BehaviourModal({
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-4 py-3">
           <Zap size={14} className="text-sky-400" />
-          <h2 className="text-sm font-semibold text-slate-100">Behaviour</h2>
-          <span className="ml-1 font-mono text-[11px] text-slate-400">{messageName}</span>
+          <h2 className="text-title font-semibold text-slate-100">Behaviour</h2>
+          <span className="ml-1 font-mono text-body text-slate-400">{messageName}</span>
           <Badge tone="sky">
             {hex(opCode)}
           </Badge>
-          <span className="font-mono text-[10px] text-slate-500">→ {destination}</span>
+          <span className="font-mono text-meta text-slate-500">→ {destination}</span>
           {existing && (
             <Badge tone={active ? 'emerald' : 'slate'} className="ml-1">
               {active ? 'running' : enabled ? 'armed' : 'stopped'}
@@ -263,7 +263,7 @@ export default function BehaviourModal({
           {/* ------------------------------------------------------- WHEN */}
           <div className="flex items-center gap-2">
             <ArrowDownLeft size={12} className="text-emerald-400" />
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <h3 className="text-body font-semibold text-slate-400">
               When
             </h3>
           </div>
@@ -302,11 +302,11 @@ export default function BehaviourModal({
                       mode: entry.value === 'immediate' ? 'periodic' : 'once',
                     }))}
                   />
-                  <span className={cx('text-[11px]', on ? 'text-slate-100' : 'text-slate-400')}>
+                  <span className={cx('text-body', on ? 'text-slate-100' : 'text-slate-400')}>
                     {entry.value === 'immediate' ? entry.label : (
                       <>
                         {onePeer
-                          ? <span className="font-mono text-[11px]">{triggerUnit}</span>
+                          ? <span className="font-mono text-body">{triggerUnit}</span>
                           : null}
                         {onePeer ? ' ' : ''}
                         {entry.value === 'on_connect' ? (onePeer ? 'connects' : entry.label)
@@ -327,7 +327,7 @@ export default function BehaviourModal({
                         mappings: [],
                       }))}
                       onClick={(event) => event.preventDefault()}
-                      className="!w-auto !py-0.5 !text-[10px]"
+                      className="!w-auto !py-0.5 !text-meta"
                     >
                       {peers.map((peer) => (
                         <option key={peer.name} value={peer.name}>{peer.name}</option>
@@ -348,7 +348,7 @@ export default function BehaviourModal({
                         mappings: [],
                       }))}
                       onClick={(event) => event.preventDefault()}
-                      className="!w-auto !py-0.5 !text-[10px]"
+                      className="!w-auto !py-0.5 !text-meta"
                     >
                       {forUnit.length === 0 && <option value="">no messages</option>}
                       {forUnit.map((row) => (
@@ -362,7 +362,7 @@ export default function BehaviourModal({
               );
             })}
           </div>
-          <p className="mt-1 pl-2 text-[10px] leading-snug text-slate-500">
+          <p className="mt-1 pl-2 text-meta leading-snug text-slate-500">
             {TRIGGERS.find((entry) => entry.value === draft.trigger)?.blurb}
           </p>
 
@@ -371,11 +371,11 @@ export default function BehaviourModal({
             <div className="mt-2 pl-2">
               {draft.condition ? (
                 <div className="animate-row-in flex flex-wrap items-center gap-1.5 rounded-md bg-amber-500/10 px-2 py-1.5 ring-1 ring-inset ring-amber-500/25">
-                  <span className="shrink-0 text-[10px] text-slate-400">only if</span>
+                  <span className="shrink-0 text-meta text-slate-400">only if</span>
                   <Select
                     value={draft.condition.path}
                     onChange={(event) => editCondition({ path: event.target.value })}
-                    className="!w-auto !min-w-0 !flex-1 !py-0.5 !text-[10px]"
+                    className="!w-auto !min-w-0 !flex-1 !py-0.5 !text-meta"
                   >
                     {sourceFields.map((entry) => (
                       <option key={entry.path} value={entry.path}>{entry.path}</option>
@@ -384,7 +384,7 @@ export default function BehaviourModal({
                   <Select
                     value={draft.condition.op}
                     onChange={(event) => editCondition({ op: event.target.value })}
-                    className="!w-[4.5rem] !py-0.5 !text-[10px]"
+                    className="!w-[4.5rem] !py-0.5 !text-meta"
                   >
                     {operatorsFor(conditionTarget).map((operator) => (
                       <option key={operator.value} value={operator.value}>{operator.label}</option>
@@ -396,7 +396,7 @@ export default function BehaviourModal({
                       onChange={(event) => editCondition({
                         value: controlValue(valueControl(conditionTarget), event.target.value),
                       })}
-                      className="!w-28 !py-0.5 !text-[10px]"
+                      className="!w-28 !py-0.5 !text-meta"
                     >
                       {valueControl(conditionTarget).options.map((option) => (
                         <option key={option.name} value={option.name}>{option.name}</option>
@@ -409,12 +409,12 @@ export default function BehaviourModal({
                       onChange={(event) => editCondition({
                         value: controlValue(valueControl(conditionTarget), event.target.value),
                       })}
-                      className="!w-20 !py-0.5 !text-[10px]"
+                      className="!w-20 !py-0.5 !text-meta"
                     />
                   )}
                   {existing?.rejected_count > 0 && (
                     <span
-                      className="tnum shrink-0 font-mono text-[10px] text-amber-500/90"
+                      className="tnum shrink-0 font-mono text-meta text-amber-500/90"
                       title={`${existing.rejected_count} arrivals did not match`}
                     >
                       {existing.rejected_count.toLocaleString()} skipped
@@ -444,21 +444,21 @@ export default function BehaviourModal({
           {/* ------------------------------------------------------- THEN */}
           <div className="mt-4 flex items-center gap-2">
             <ArrowUpRight size={12} className="text-sky-400" />
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <h3 className="text-body font-semibold text-slate-400">
               Then
             </h3>
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-sky-500/10 px-2.5 py-2 ring-1 ring-inset ring-sky-500/25">
             {reactive && (
               <label className="flex items-center gap-1.5">
-                <span className="text-[10px] text-slate-400">wait</span>
+                <span className="text-meta text-slate-400">wait</span>
                 <Input
                   type="number" min={0} max={MAX_DELAY_MS} value={draft.delayMs}
                   onChange={(event) =>
                     setDraft((current) => ({ ...current, delayMs: event.target.value }))}
-                  className="!w-16 !py-0.5 !text-[10px]"
+                  className="!w-16 !py-0.5 !text-meta"
                 />
-                <span className="text-[10px] text-slate-400">ms, then</span>
+                <span className="text-meta text-slate-400">ms, then</span>
               </label>
             )}
             {/* 'periodic sending' forces the schedule -- there is nothing else
@@ -471,7 +471,7 @@ export default function BehaviourModal({
                   checked={draft.mode === 'once'}
                   onChange={() => setDraft((current) => ({ ...current, mode: 'once' }))}
                 />
-                <span className="text-[11px] text-slate-200">send once</span>
+                <span className="text-body text-slate-200">send once</span>
               </label>
             )}
             <label className="flex cursor-pointer items-center gap-1.5">
@@ -482,20 +482,20 @@ export default function BehaviourModal({
                   onChange={() => setDraft((current) => ({ ...current, mode: 'periodic' }))}
                 />
               )}
-              <span className="text-[11px] text-slate-200">periodic sending</span>
-              {!isImmediate && <span className="text-[10px] text-slate-400">every</span>}
+              <span className="text-body text-slate-200">periodic sending</span>
+              {!isImmediate && <span className="text-meta text-slate-400">every</span>}
               <Input
                 type="number" step="any" min={MIN_INTERVAL} value={draft.interval}
                 disabled={draft.mode !== 'periodic'}
                 onChange={(event) =>
                   setDraft((current) => ({ ...current, interval: event.target.value }))}
-                className="!w-20 !py-0.5 !text-[10px]"
+                className="!w-20 !py-0.5 !text-meta"
               />
-              <span className="text-[10px] text-slate-400">s</span>
+              <span className="text-meta text-slate-400">s</span>
             </label>
           </div>
           {reactive && draft.mode === 'periodic' && (
-            <p className="mt-1 text-[10px] leading-snug text-slate-500">
+            <p className="mt-1 text-meta leading-snug text-slate-500">
               Each matching message restarts the schedule with the values it carried —
               one schedule, never two.
             </p>
@@ -505,7 +505,7 @@ export default function BehaviourModal({
           {reactive && (
             <>
               <div className="mt-4 flex items-center gap-2">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <h3 className="text-body font-semibold text-slate-400">
                   Copy from the incoming message
                 </h3>
                 <Button
@@ -520,7 +520,7 @@ export default function BehaviourModal({
                 </Button>
               </div>
               {draft.mappings.length === 0 ? (
-                <p className="mt-1.5 rounded-md border border-dashed border-slate-800 px-3 py-2.5 text-[10px] leading-relaxed text-slate-500">
+                <p className="mt-1.5 rounded-md border border-dashed border-slate-800 px-3 py-2.5 text-meta leading-relaxed text-slate-500">
                   The reply sends exactly what is in the compose form. Add a row to carry a
                   value across from the message that triggered it — an id to echo, a state to
                   mirror.
@@ -537,7 +537,7 @@ export default function BehaviourModal({
                         <Select
                           value={mapping.from}
                           onChange={(event) => editMapping(index, { from: event.target.value })}
-                          className="!min-w-0 !flex-1 !py-0.5 !text-[10px]"
+                          className="!min-w-0 !flex-1 !py-0.5 !text-meta"
                         >
                           {sourceFields.map((entry) => (
                             <option key={entry.path} value={entry.path}>{entry.path}</option>
@@ -547,7 +547,7 @@ export default function BehaviourModal({
                         <Select
                           value={mapping.to}
                           onChange={(event) => editMapping(index, { to: event.target.value })}
-                          className="!min-w-0 !flex-1 !py-0.5 !text-[10px]"
+                          className="!min-w-0 !flex-1 !py-0.5 !text-meta"
                         >
                           {outFields.map((entry) => (
                             <option key={entry.path} value={entry.path}>{entry.path}</option>
@@ -557,7 +557,7 @@ export default function BehaviourModal({
                             A mapping reading an absent field is otherwise
                             indistinguishable from a working one. */}
                         <span
-                          className="tnum w-14 shrink-0 truncate text-right font-mono text-[10px] text-emerald-500/80"
+                          className="tnum w-14 shrink-0 truncate text-right font-mono text-meta text-emerald-500/80"
                           title={carried === undefined
                             ? 'Nothing has come through yet'
                             : `Last value carried: ${carried}`}
@@ -577,12 +577,12 @@ export default function BehaviourModal({
             </>
           )}
 
-          <p className="mt-4 text-[10px] leading-snug text-slate-500">
+          <p className="mt-4 text-meta leading-snug text-slate-500">
             Sends the payload currently in the compose form. Every send is logged in the
             Sent console, exactly like pressing Send Message.
           </p>
           {existing && (
-            <p className="mt-1 text-[10px] leading-snug text-slate-500">
+            <p className="mt-1 text-meta leading-snug text-slate-500">
               This rule already exists — saving replaces it and resets its counters.
             </p>
           )}
@@ -590,7 +590,7 @@ export default function BehaviourModal({
           {error && (
             <div className="mt-3 flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
               <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-              <pre className="min-w-0 whitespace-pre-wrap font-mono text-[11px] text-rose-300">{error}</pre>
+              <pre className="min-w-0 whitespace-pre-wrap font-mono text-body text-rose-300">{error}</pre>
             </div>
           )}
         </form>

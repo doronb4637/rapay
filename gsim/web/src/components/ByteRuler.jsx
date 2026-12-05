@@ -28,7 +28,7 @@ const GROUP = 10;
 export default function ByteRuler({ bytes, leaves, activePath, onHoverPath }) {
   if (!bytes || bytes.length === 0) {
     return (
-      <p className="font-mono text-[10px] text-slate-500">
+      <p className="font-mono text-meta text-slate-500">
         Empty payload — this message has no fields on the wire.
       </p>
     );
@@ -63,7 +63,7 @@ export default function ByteRuler({ bytes, leaves, activePath, onHoverPath }) {
                 title={leaf ? `${leaf.path} — byte ${index}` : `byte ${index}`}
                 className={cx(
                   'tnum w-[26px] shrink-0 rounded-[3px] px-0 py-0.5 text-center font-mono',
-                  'text-[10px] leading-tight transition-colors duration-75',
+                  'text-meta leading-tight transition-colors duration-75',
                   isGroupStart && index > 0 && 'ml-1.5',
                   on
                     ? 'bg-sky-500/20 text-sky-200 ring-1 ring-inset ring-sky-500/60'
@@ -73,7 +73,7 @@ export default function ByteRuler({ bytes, leaves, activePath, onHoverPath }) {
                 {hexByte(byte)}
                 <span
                   className={cx(
-                    'block text-[8px]',
+                    'block text-meta',
                     on ? 'text-sky-300' : 'text-slate-600',
                   )}
                 >
@@ -87,7 +87,7 @@ export default function ByteRuler({ bytes, leaves, activePath, onHoverPath }) {
 
       {/* One line, always present, so the strip never changes height as the
           pointer moves across it. */}
-      <p className="truncate font-mono text-[10px] text-slate-500">
+      <p className="truncate font-mono text-meta text-slate-500">
         {active ? (
           <>
             <span className="font-semibold text-sky-300">{active.path}</span>{' '}

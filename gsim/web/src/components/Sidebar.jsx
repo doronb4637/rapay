@@ -54,9 +54,9 @@ export default function Sidebar({
         />
       </PanelHeader>
 
-      {/* As tall as its rows, up to six: 6 x 44px rows + 5 x 2px gaps + 12px
+      {/* As tall as its rows, up to six: 6 x 48px rows + 5 x 2px gaps + 12px
           padding. More than that scrolls. */}
-      <div className="max-h-[286px] min-h-0 overflow-y-auto p-1.5">
+      <div className="max-h-[310px] min-h-0 overflow-y-auto p-1.5">
         {connections.length === 0 ? (
           <EmptyState icon={Cable}>
             No connections yet. Use <span className="text-slate-400">+</span> to create one.
@@ -95,7 +95,7 @@ export default function Sidebar({
                 <li
                   key={connection.name}
                   className={cx(
-                    'flex h-11 shrink-0 items-center gap-1 rounded-md pl-1 pr-2 transition-colors duration-100',
+                    'flex h-12 shrink-0 items-center gap-1 rounded-md pl-1 pr-2 transition-colors duration-100',
                     isSelected ? 'bg-slate-800 ring-1 ring-slate-700' : 'hover:bg-slate-800/60',
                   )}
                 >
@@ -125,14 +125,14 @@ export default function Sidebar({
                   >
                     <span
                       className={cx(
-                        'block truncate text-xs font-medium',
+                        'block truncate text-body font-medium',
                         isSelected ? 'text-slate-100' : 'text-slate-300',
                       )}
                     >
                       {connection.name}
                     </span>
                     <span
-                      className="block truncate font-mono text-[10px] text-slate-500"
+                      className="block truncate font-mono text-meta text-slate-500"
                       title={hexTitle(connection.unit_code, 'unitCode')}
                     >
                       {/* DDS has no side; the unit IS its role in the Interface. */}
@@ -158,7 +158,7 @@ export default function Sidebar({
             type="button"
             onClick={toggleUnits}
             aria-expanded={unitsOpen}
-            className="flex w-full items-center gap-1 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 transition-colors hover:text-slate-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500/70"
+            className="flex w-full items-center gap-1 px-2 py-1.5 text-meta font-semibold text-slate-500 transition-colors hover:text-slate-300 focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500/70"
           >
             {unitsOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
             Connected units
@@ -169,7 +169,7 @@ export default function Sidebar({
               {selected.peers.map((peer) => {
                 const active = selected.active_units?.includes(peer.name);
                 return (
-                <li key={peer.name} className="flex items-center gap-1.5 text-[11px]">
+                <li key={peer.name} className="flex items-center gap-1.5 text-body">
                   {/* `active` implies `selected.running` (stopping a
                       connection clears active_units), so `on` only needs
                       `running`/`connecting` -- same amber-while-dialling
@@ -181,7 +181,7 @@ export default function Sidebar({
                   />
                   <span className="truncate text-slate-400">{peer.name}</span>
                   <span
-                    className="ml-auto font-mono text-[10px] text-slate-500"
+                    className="ml-auto font-mono text-meta text-slate-500"
                     title={hexTitle(peer.unit_code, `${peer.name} unitCode`)}
                   >
                     {hex(peer.unit_code, 2)}

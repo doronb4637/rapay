@@ -222,14 +222,14 @@ function LogPane({
       {menu.menuProps && <ContextMenu {...menu.menuProps} items={menuItems} />}
       <header className="flex h-9 shrink-0 items-center gap-2 border-b border-slate-800 px-3">
         <Arrow size={13} className={isSent ? 'text-sky-400' : 'text-emerald-400'} />
-        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <h2 className="text-body font-semibold text-slate-400">
           {title}
         </h2>
-        <span className="rounded bg-slate-800 px-1.5 py-px font-mono text-[10px] text-slate-400">
+        <span className="rounded bg-slate-800 px-1.5 py-px font-mono text-meta text-slate-400">
           {visible.length}
         </span>
         {hiddenCount > 0 && (
-          <span className="flex items-center gap-1 text-[10px] text-slate-500">
+          <span className="flex items-center gap-1 text-meta text-slate-500">
             <EyeOff size={10} />
             {hiddenCount} hidden
           </span>
@@ -239,7 +239,7 @@ function LogPane({
             type="button"
             onClick={onOpenFilters}
             title={`${droppedCount.toLocaleString()} messages dropped by ${armedFilters.length} filter${armedFilters.length === 1 ? '' : 's'} before they were logged. Click to review.`}
-            className="tnum flex items-center gap-1 rounded px-1 text-[10px] text-amber-500/90 hover:bg-slate-800"
+            className="tnum flex items-center gap-1 rounded px-1 text-meta text-amber-500/90 hover:bg-slate-800"
           >
             <ListFilter size={10} />
             {droppedCount.toLocaleString()} dropped
@@ -252,7 +252,7 @@ function LogPane({
             rather than describe it. */}
         {held && (
           <span
-            className="flex items-center gap-1 text-[10px] font-medium text-amber-400"
+            className="flex items-center gap-1 text-meta text-slate-500"
             title="Held still so rows can be clicked. Resumes when the pointer leaves and the pane is scrolled to the bottom."
           >
             <Pause size={10} />
@@ -264,7 +264,7 @@ function LogPane({
             <button
               type="button"
               onClick={() => setFollow(true)}
-              className="rounded px-1.5 py-0.5 text-[10px] font-medium text-sky-400 hover:bg-slate-800"
+              className="rounded px-1.5 py-0.5 text-meta font-medium text-sky-400 hover:bg-slate-800"
             >
               ↓ Follow
             </button>
@@ -384,7 +384,7 @@ function LogRow({
         dimmed && 'opacity-30',
       )}
     >
-      <span className="tnum shrink-0 font-mono text-[10px] text-slate-600">
+      <span className="tnum shrink-0 font-mono text-meta text-slate-600">
         {formatTime(entry.timestamp)}
       </span>
 
@@ -392,7 +392,7 @@ function LogRow({
           checking that a 0.5s behaviour really fires at 0.5s, or watching an
           echo timeout. Toggled from the title bar. */}
       {showDelta && (
-        <span className="tnum w-12 shrink-0 text-right font-mono text-[9px] text-slate-600">
+        <span className="tnum w-12 shrink-0 text-right font-mono text-meta text-slate-600">
           {delta ?? ''}
         </span>
       )}
@@ -401,14 +401,14 @@ function LogRow({
           every connection rather than just the selected one, but only worth
           printing where it changes. */}
       {showConnection && (
-        <span className="shrink-0 truncate font-mono text-[9px] text-slate-500">
+        <span className="shrink-0 truncate font-mono text-meta text-slate-500">
           {entry.connection_name}
         </span>
       )}
 
       {/* "[name]: [message]" -- for received, `unit_name` is the SENDER's
           configured name, not ours. */}
-      <span className="min-w-0 flex-1 truncate text-[11px]">
+      <span className="min-w-0 flex-1 truncate text-body">
         <span className={cx('font-medium', isSent ? 'text-sky-300' : 'text-emerald-300')}>
           {entry.unit_name}
         </span>

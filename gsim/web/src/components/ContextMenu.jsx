@@ -97,7 +97,7 @@ export default function ContextMenu({ x, y, items, onClose }) {
               item.onSelect?.();
             }}
             className={cx(
-              'flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px]',
+              'flex w-full items-center gap-2 px-3 py-1.5 text-left text-body',
               'transition-colors duration-75',
               'disabled:pointer-events-none disabled:text-slate-600',
               item.danger
@@ -107,7 +107,7 @@ export default function ContextMenu({ x, y, items, onClose }) {
           >
             {item.icon && <item.icon size={12} className="shrink-0" />}
             <span className="flex-1">{item.label}</span>
-            {item.hint && <span className="font-mono text-[10px] text-slate-600">{item.hint}</span>}
+            {item.hint && <span className="font-mono text-meta text-slate-600">{item.hint}</span>}
           </button>
         ),
       )}

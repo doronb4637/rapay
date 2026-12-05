@@ -68,13 +68,13 @@ export default function MessagesTable({
             peer there is nothing to choose; App already selected it. */}
         {peers.length > 1 && (
           <label className="flex items-center gap-1.5">
-            <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-slate-500">
+            <span className="shrink-0 text-meta font-medium text-slate-500">
               To
             </span>
             <Select
               value={destination ?? ''}
               onChange={(event) => onDestinationChange(event.target.value)}
-              className="!py-1 text-[11px]"
+              className="!py-1 text-body"
             >
               {peers.map((peer) => (
                 <option key={peer.name} value={peer.name}>{peer.name}</option>
@@ -93,7 +93,7 @@ export default function MessagesTable({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Filter messages…"
             disabled={!connectionName}
-            className="!py-1 pl-7 text-[11px]"
+            className="!py-1 pl-7 text-body !font-sans"
           />
         </div>
       </div>
@@ -134,13 +134,13 @@ export default function MessagesTable({
                     <div className="min-w-0 flex-1">
                       <div
                         className={cx(
-                          'truncate text-xs font-medium',
+                          'truncate text-body font-medium',
                           isActive ? 'text-sky-300' : 'text-slate-200',
                         )}
                       >
                         {message.name}
                       </div>
-                      <div className="font-mono text-[10px] text-slate-500">
+                      <div className="text-meta text-slate-500">
                         {message.field_count} field{message.field_count === 1 ? '' : 's'}
                       </div>
                     </div>
@@ -163,7 +163,7 @@ export default function MessagesTable({
                             .join('\n')}
                           className={cx(
                             'flex shrink-0 items-center gap-0.5 rounded px-1 py-px',
-                            'font-mono text-[9px] ring-1 ring-inset',
+                            'font-mono text-meta ring-1 ring-inset',
                             live
                               ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30'
                               : 'bg-slate-800 text-slate-500 ring-slate-700',

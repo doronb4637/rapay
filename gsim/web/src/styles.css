@@ -7,6 +7,16 @@
     SFMono-Regular, Menlo, Consolas, monospace;
     --font-sans: 'Inter', ui-sans-serif, system-ui, 'Segoe UI Variable Text',
     'Segoe UI', sans-serif;
+
+    /* The whole type scale: three steps. `meta` is secondary data (timestamps,
+       codes, hints), `body` is everything read or typed, `title` names the
+       thing being worked on. Nothing in the UI is set outside these. */
+    --text-meta: 11px;
+    --text-meta--line-height: 16px;
+    --text-body: 13px;
+    --text-body--line-height: 18px;
+    --text-title: 15px;
+    --text-title--line-height: 20px;
 }
 
 /* ---------------------------------------------------------------------------
@@ -45,32 +55,54 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Dark: the two dim text steps, re-measured.
+   Dark: lifted navy.
 
-   Dark is the DEFAULT theme and the base stylesheet, so for a long time it was
-   the one ramp nobody checked -- while the light block below carries a comment
-   proving its dim steps were measured and adjusted. Against the slate-900
-   panel, stock `slate-600` sits at 2.36:1 and `slate-500` at 3.75:1; on a
-   selected row (slate-800) they fall to 1.93 and 3.07. Everything they carry is
-   9-11px text, where WCAG AA wants 4.5:1 -- and it is not decoration: log
-   timestamps, the owning connection's name, placeholders, sent counts, and
-   every uppercase micro-label in the app.
+   Stock slate put the ground at near-black #020618 and body text at 14.5:1 on
+   panels -- glare over a long session. This keeps the navy hue but lifts the
+   surfaces off black and softens text to ~12:1. The positional roles are
+   unchanged (950 ground, 900 panel, 800 raised/borders, 700 control borders,
+   600 dimmest text ... 50 brightest), so no component changes. Text measured
+   on slate-900 / slate-800:
 
-   The whole ladder shifts up one rung rather than being rebuilt, so the
-   relationships the UI already relies on (600 dimmest, 500 dim, 400 body) all
-   survive. Measured against slate-900 / slate-800:
+       600  #8a98ad   5.9 / 5.1      400  #a9b5c6   8.4 / 7.2
+       500  #9aa7ba   7.1 / 6.1      200  #d0d8e4  12.1 / 10.4
 
-       600  #8493ab   5.73 / 4.70
-       500  #94a3b8   6.96 / 5.71
-       400  #a8b5c6   8.58 / 7.03
+   Accents are calmed from Tailwind's neon; every text step stays >= 4.5:1 on
+   slate-800. sky-600/700 are the primary button and its (darker) hover, at
+   5.4 and 7.0:1 under white text.
 
-   Declared unlayered, so it beats Tailwind's own `@layer theme` defaults; the
-   light block below has an attribute selector and therefore still wins over it.
+   Scoped to "not light" so nothing set here can leak into a step the light
+   block does not redefine.
 --------------------------------------------------------------------------- */
-:root {
-    --color-slate-600: #8493ab;
-    --color-slate-500: #94a3b8;
-    --color-slate-400: #a8b5c6;
+:root:not([data-theme='light']) {
+    --color-slate-950: #070d19;
+    --color-slate-900: #111a2c;
+    --color-slate-800: #1c2740;
+    --color-slate-700: #2a3750;
+    --color-slate-600: #8a98ad;
+    --color-slate-500: #9aa7ba;
+    --color-slate-400: #a9b5c6;
+    --color-slate-300: #c0cad7;
+    --color-slate-200: #d0d8e4;
+    --color-slate-100: #dfe5ee;
+    --color-slate-50: #edf1f6;
+
+    --color-sky-200: #b9def4;
+    --color-sky-300: #8ccbee;
+    --color-sky-400: #6fbbe6;
+    --color-sky-500: #3f9bd0;
+    --color-sky-600: #1f6fa8;
+    --color-sky-700: #195d8f;
+    --color-emerald-300: #84d6b2;
+    --color-emerald-400: #6cc9a0;
+    --color-emerald-500: #4fb489;
+    --color-amber-300: #ecc47e;
+    --color-amber-400: #e0a94a;
+    --color-amber-500: #d09538;
+    --color-rose-200: #f5c2c2;
+    --color-rose-300: #f0a0a0;
+    --color-rose-400: #e88585;
+    --color-rose-500: #dd6b6b;
 }
 
 /* ---------------------------------------------------------------------------
@@ -141,6 +173,21 @@
     --color-amber-500: #8f4407;      /* see the note on emerald-500 above */
     --color-amber-400: #b45309;
     --color-amber-300: #92400e;
+
+    /* The dark end of each accent is only ever a tint (`bg-rose-950/30`,
+       `border-sky-900/50`). Left at Tailwind's values those composite to muddy
+       slabs on white, so in light they become pale tints of the same hue. */
+    --color-sky-950: #bae6fd;
+    --color-sky-900: #7dd3fc;
+    --color-sky-800: #38bdf8;
+    --color-emerald-950: #a7f3d0;
+    --color-emerald-900: #6ee7b7;
+    --color-emerald-800: #34d399;
+    --color-emerald-700: #059669;
+    --color-rose-950: #fecdd3;
+    --color-rose-900: #fda4af;
+    --color-amber-950: #fde68a;
+    --color-amber-900: #fcd34d;
 }
 
 @layer base {

@@ -97,7 +97,7 @@ export default function BehavioursPanel({
         {/* Running tally stays in the header, so a collapsed panel still
             reports that traffic is going out. */}
         {running > 0 && (
-          <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-400">
+          <span className="flex items-center gap-1 text-meta font-medium text-emerald-400">
             <StatusDot on className="h-1.5 w-1.5" />
             {running}
           </span>
@@ -145,10 +145,10 @@ export default function BehavioursPanel({
                   onClick={() => onEdit(behaviour)}
                   className="min-w-0 flex-1 rounded text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500/70"
                 >
-                  <span className="block truncate text-xs font-medium text-slate-300">
+                  <span className="block truncate text-body font-medium text-slate-300">
                     {behaviour.message_name ?? behaviour.op_code_hex}
                   </span>
-                  <span className="block truncate font-mono text-[10px] text-slate-500">
+                  <span className="block truncate font-mono text-meta text-slate-500">
                     {/* The rule as a sentence: what fires it, then what it
                         does. The trigger is emerald because it is an arrival --
                         the same coding the console and the dialog use. */}
@@ -179,7 +179,7 @@ export default function BehavioursPanel({
                 </button>
 
                 <span
-                  className="tnum shrink-0 font-mono text-[10px] text-slate-500"
+                  className="tnum shrink-0 font-mono text-meta text-slate-500"
                   title={[
                     `${behaviour.sent_count} sent`,
                     behaviour.trigger !== 'immediate'
@@ -206,7 +206,7 @@ export default function BehavioursPanel({
                   exactly the distinction a hover-only label withheld. */}
               {behaviour.last_error && (
                 <p
-                  className="mt-1 flex items-start gap-1 pl-7 text-[10px] leading-snug text-amber-300"
+                  className="mt-1 flex items-start gap-1 pl-7 text-meta leading-snug text-amber-300"
                   title={behaviour.last_error}
                 >
                   <TriangleAlert size={10} className="mt-px shrink-0" />

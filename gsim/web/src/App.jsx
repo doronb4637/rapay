@@ -309,8 +309,10 @@ export default function App() {
     [refresh, refillLogs],
   );
 
-  const notify = (message) => {
-    setToast(message);
+  // `tone` is 'error' (a failed action), 'warning' (done, with a caveat) or
+  // 'success'. Every toast used to be rose, so "Saved" read as a failure.
+  const notify = (message, tone = 'error') => {
+    setToast({ message, tone });
     setTimeout(() => setToast(null), 3200);
   };
 
@@ -368,7 +370,7 @@ export default function App() {
         `First failure: ${firstError.message}`,
       );
     }
-    notify(`Loaded ${succeeded} connection${succeeded === 1 ? '' : 's'}.`);
+    notify(`Loaded ${succeeded} connection${succeeded === 1 ? '' : 's'}.`, 'success');
   };
 
   // Desktop: the OS dialogs in `gsim/__main__.py`, which open at
@@ -472,12 +474,12 @@ export default function App() {
         {/* The session file, and how many behaviours are sending right now. */}
         <div className="mx-2 flex min-w-0 flex-1 items-baseline gap-3 overflow-hidden">
           {sessionFile && (
-            <span className="truncate font-mono text-[11px] text-slate-400" title={sessionFile}>
+            <span className="truncate font-mono text-body text-slate-400" title={sessionFile}>
               {sessionFile}
             </span>
           )}
           {firingCount > 0 && (
-            <span className="shrink-0 whitespace-nowrap text-[10px] text-slate-500">
+            <span className="shrink-0 whitespace-nowrap text-meta text-slate-500">
               <span className="tnum text-emerald-400">{firingCount}</span>
               {firingCount === 1 ? ' behaviour firing' : ' behaviours firing'}
             </span>
@@ -493,14 +495,14 @@ export default function App() {
             healthy while no incoming message, connection-state change or
             clear broadcast ever lands again. */}
         {!online ? (
-          <span className="flex shrink-0 items-center gap-1.5 text-[10px] font-medium text-rose-400">
+          <span className="flex shrink-0 items-center gap-1.5 text-meta font-medium text-rose-400">
             <StatusDot on={false} className="h-1.5 w-1.5 !bg-rose-500" />
             API unreachable
           </span>
         ) : (
           !liveFeed && (
             <span
-              className="flex shrink-0 items-center gap-1.5 text-[10px] font-medium text-amber-400"
+              className="flex shrink-0 items-center gap-1.5 text-meta font-medium text-amber-400"
               title="The WebSocket feed is down, so nothing pushed by the server will appear until it reconnects. Actions you take still work."
             >
               <StatusDot on={false} className="h-1.5 w-1.5 !bg-amber-500" />
@@ -700,7 +702,7 @@ export default function App() {
             // client whose server is not listening). The modal closes either
             // way -- this only explains the stopped status dot.
             if (record?.start_error) {
-              notify(`"${record.name}" created but not started: ${record.start_error}`);
+              notify(`"${record.name}" created but not started: ${record.start_error}`, 'warning');
             }
           }}
           onClose={() => setModal(null)}
@@ -789,7 +791,7 @@ export default function App() {
             if (configPicker.mode === 'save') {
               await api.saveFile(path, configPicker.contents);
               setSessionFile(baseName(path));
-              notify(`Saved to ${path}`);
+              notify(`Saved to ${path}`, 'success');
             } else {
               const { contents } = await api.readFile(path);
               await importConnections(parseSessionImport(contents));
@@ -804,11 +806,15 @@ export default function App() {
         <div
           className={cx(
             'fixed bottom-4 left-1/2 z-50 -translate-x-1/2',
-            'max-w-lg rounded-lg border border-rose-900/70 bg-rose-950/90 px-3 py-2',
-            'font-mono text-[11px] text-rose-200 shadow-lg backdrop-blur',
+            'max-w-lg rounded-lg border px-3 py-2 text-body shadow-lg backdrop-blur',
+            {
+              error: 'border-rose-900/70 bg-rose-950/90 text-rose-200',
+              warning: 'border-amber-900/60 bg-slate-900/95 text-amber-300',
+              success: 'border-emerald-900/60 bg-slate-900/95 text-slate-200',
+            }[toast.tone],
           )}
         >
-          {toast}
+          {toast.message}
         </div>
       )}
     </div>

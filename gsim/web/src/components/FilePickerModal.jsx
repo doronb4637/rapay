@@ -118,7 +118,7 @@ export default function FilePickerModal({
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-slate-800 px-4 py-3">
           {mode === 'save' ? <Save size={14} className="text-sky-400" /> : <Folder size={14} className="text-sky-400" />}
-          <h2 className="text-sm font-semibold text-slate-100">
+          <h2 className="text-title font-semibold text-slate-100">
             {title ?? (mode === 'save' ? 'Save file' : 'Open file')}
           </h2>
           <IconButton icon={X} title="Close" onClick={onClose} className="ml-auto" />
@@ -135,7 +135,7 @@ export default function FilePickerModal({
             onClick={() => load(listing.parent)}
           />
           <HardDrive size={12} className="shrink-0 text-slate-600" />
-          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-400" title={listing?.path}>
+          <span className="min-w-0 flex-1 truncate font-mono text-body text-slate-400" title={listing?.path}>
             {listing?.path ?? 'Loading…'}
           </span>
           {busy && <Loader2 size={12} className="shrink-0 animate-spin text-slate-500" />}
@@ -143,9 +143,9 @@ export default function FilePickerModal({
 
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {!listing ? (
-            <p className="p-6 text-center text-xs text-slate-500">Loading…</p>
+            <p className="p-6 text-center text-body text-slate-500">Loading…</p>
           ) : listing.entries.length === 0 ? (
-            <p className="p-6 text-center text-xs text-slate-500">
+            <p className="p-6 text-center text-body text-slate-500">
               Nothing here{suffix ? ` matching ${suffix}` : ''}.
             </p>
           ) : (
@@ -170,7 +170,7 @@ export default function FilePickerModal({
                       : <FileIcon size={13} className="shrink-0 text-slate-500" />}
                     <span
                       className={cx(
-                        'truncate text-xs',
+                        'truncate text-body',
                         entry.is_dir ? 'text-slate-200' : 'text-slate-300',
                         selected === entry.path && 'text-sky-300',
                       )}
@@ -187,7 +187,7 @@ export default function FilePickerModal({
         {error && (
           <div className="flex shrink-0 items-start gap-2 border-t border-rose-900/60 bg-rose-950/30 px-3 py-2">
             <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-            <pre className="min-w-0 whitespace-pre-wrap font-mono text-[11px] text-rose-300">{error}</pre>
+            <pre className="min-w-0 whitespace-pre-wrap font-mono text-body text-rose-300">{error}</pre>
           </div>
         )}
 
@@ -202,7 +202,7 @@ export default function FilePickerModal({
             />
           )}
           {mode === 'open' && (
-            <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-slate-500" title={selected ?? ''}>
+            <span className="min-w-0 flex-1 truncate font-mono text-meta text-slate-500" title={selected ?? ''}>
               {selected ?? 'Select a file'}
             </span>
           )}

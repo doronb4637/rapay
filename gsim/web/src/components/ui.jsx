@@ -57,8 +57,8 @@ export function Panel({ className, children, ...rest }) {
  * waiting for input.
  */
 const HEADER_RANKS = {
-  rail: 'text-[11px] text-slate-400',
-  workspace: 'text-[12px] text-slate-200',
+  rail: 'text-body text-slate-400',
+  workspace: 'text-body text-slate-200',
 };
 
 export function PanelHeader({ title, icon: Icon, count, children, className, rank = 'rail' }) {
@@ -70,11 +70,11 @@ export function PanelHeader({ title, icon: Icon, count, children, className, ran
       )}
     >
       {Icon && <Icon size={14} className={rank === 'workspace' ? 'text-slate-400' : 'text-slate-500'} />}
-      <h2 className={cx('font-semibold uppercase tracking-wider', HEADER_RANKS[rank])}>
+      <h2 className={cx('font-semibold', HEADER_RANKS[rank])}>
         {title}
       </h2>
       {count !== undefined && (
-        <span className="rounded bg-slate-800 px-1.5 py-px font-mono text-[10px] text-slate-400">
+        <span className="rounded bg-slate-800 px-1.5 py-px font-mono text-meta text-slate-400">
           {count}
         </span>
       )}
@@ -90,7 +90,7 @@ const BUTTON_VARIANTS = {
   default:
     'bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700 hover:border-slate-600',
   primary:
-    'bg-sky-600 text-white hover:bg-sky-500 border border-sky-500/60 shadow-sm shadow-sky-950/40',
+    'bg-sky-600 text-white hover:bg-sky-700 border border-sky-500/60 shadow-sm shadow-sky-950/40',
   ghost: 'text-slate-400 hover:text-slate-100 hover:bg-slate-800 border border-transparent',
   danger:
     'bg-slate-800 text-rose-300 hover:bg-rose-950/60 hover:text-rose-200 border border-slate-700 hover:border-rose-900',
@@ -102,7 +102,7 @@ export function Button({ variant = 'default', icon: Icon, className, children, .
       type="button"
       className={cx(
         'inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5',
-        'text-xs font-medium transition-colors duration-100',
+        'text-body font-medium transition-colors duration-100',
         'focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70',
         'disabled:pointer-events-none disabled:opacity-40',
         BUTTON_VARIANTS[variant],
@@ -142,7 +142,7 @@ export function IconButton({ icon: Icon, title, variant = 'ghost', className, ..
 /* ------------------------------------------------------------------ */
 const CONTROL = cx(
   'w-full rounded-md border border-slate-700 bg-slate-950/60 px-2.5 py-1.5',
-  'text-xs text-slate-100 placeholder:text-slate-600',
+  'text-body text-slate-100 placeholder:text-slate-600',
   'transition-colors duration-100',
   'hover:border-slate-600',
   'focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500/40',
@@ -209,14 +209,14 @@ export function Field({ label, type, hint, htmlFor, children, className }) {
       {label && (
         <label
           htmlFor={htmlFor}
-          className="flex items-baseline gap-1.5 text-[11px] font-medium text-slate-300"
+          className="flex items-baseline gap-1.5 text-body font-medium text-slate-300"
         >
           {label}
-          {type && <span className="font-mono text-[9px] uppercase text-slate-500">{type}</span>}
+          {type && <span className="font-mono text-meta text-slate-500">{type}</span>}
         </label>
       )}
       {children}
-      {hint && <span className="text-[10px] text-slate-500">{hint}</span>}
+      {hint && <span className="text-meta text-slate-500">{hint}</span>}
     </div>
   );
 }
@@ -230,8 +230,8 @@ export function Field({ label, type, hint, htmlFor, children, className }) {
  * a server with no peer dialled in. It only means anything when `on` is also
  * true; a stopped connection is just off, however it was left. Amber rather
  * than a third boolean because amber already means exactly this everywhere
- * else in the app (the console's `paused` chip, a behaviour running short of
- * its rate) -- "armed, but not yet doing the thing it's for".
+ * else in the app (a behaviour running short of its rate, an armed filter) --
+ * "armed, but not yet doing the thing it's for".
  */
 export function StatusDot({ on, pending, className }) {
   return (
@@ -262,7 +262,7 @@ export function Badge({ tone = 'slate', className, children }) {
     <span
       className={cx(
         'inline-flex items-center gap-1 rounded px-1.5 py-px',
-        'font-mono text-[10px] font-medium ring-1 ring-inset',
+        'font-mono text-meta font-medium ring-1 ring-inset',
         BADGE_TONES[tone],
         className,
       )}
@@ -276,7 +276,7 @@ export function EmptyState({ icon: Icon, children }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
       {Icon && <Icon size={22} className="text-slate-700" />}
-      <p className="max-w-[22rem] text-xs text-slate-500">{children}</p>
+      <p className="max-w-[22rem] text-body text-slate-500">{children}</p>
     </div>
   );
 }
@@ -309,7 +309,7 @@ export function FieldRow({
       <label
         htmlFor={htmlFor}
         title={label}
-        className="typed-head flex min-w-0 items-baseline gap-1.5 text-[11px] font-medium text-slate-300 @4xl:text-[13px]"
+        className="typed-head flex min-w-0 items-baseline gap-1.5 text-body font-medium text-slate-300"
       >
         {/* The field NAME is the thing that must survive a narrow column, so
             the type and hint beside it give up space several times faster --
@@ -317,12 +317,12 @@ export function FieldRow({
             "Track..." while its `QUALITYLEVEL` badge sat there intact. */}
         <span className="truncate">{label}</span>
         {type && (
-          <span className="type-tag shrink-[6] truncate font-mono text-[9px] uppercase text-slate-500 @4xl:text-[10px]">
+          <span className="type-tag shrink-[6] truncate font-mono text-meta text-slate-500">
             {type}
           </span>
         )}
         {hint && (
-          <span className="shrink-[6] truncate text-[10px] font-normal text-slate-500">{hint}</span>
+          <span className="shrink-[6] truncate text-meta font-normal text-slate-500">{hint}</span>
         )}
       </label>
       <div className="min-w-0">{children}</div>
@@ -341,7 +341,7 @@ export function ValueCell({ text, title }) {
   return (
     <div
       title={title}
-      className="tnum truncate rounded-md border border-slate-700 bg-slate-950/60 px-2 py-1 font-mono text-xs text-slate-100 @4xl:py-1.5 @4xl:text-sm"
+      className="tnum truncate rounded-md border border-slate-700 bg-slate-950/60 px-2 py-1 font-mono text-body text-slate-100 @4xl:py-1.5"
     >
       {text}
     </div>

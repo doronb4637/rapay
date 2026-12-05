@@ -88,36 +88,36 @@ export default function LinkOverview({ connection, sent, received, onPickPeer })
                   connected yet (a server nobody has dialled into). Gray only
                   when genuinely off. */}
               <StatusDot on={on} pending={connection.connecting || waitingForPeer} />
-              <h3 className="truncate text-sm font-semibold text-slate-100">{connection.name}</h3>
+              <h3 className="truncate text-title font-semibold text-slate-100">{connection.name}</h3>
             </div>
             <dl className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-800 pt-2.5">
-              <Fact label="protocol" value={connection.protocol} />
+              <Fact label="Protocol" value={connection.protocol} />
               {connection.dds ? (
                 // DDS has no side or address: a node is one unit of an
                 // Interface, and peers find each other on the domain.
                 <>
-                  <Fact label="unit" value={connection.dds.unit} />
-                  <Fact label="system" value={connection.dds.system} />
-                  <Fact label="domain" value={connection.dds.domain_id} />
+                  <Fact label="Unit" value={connection.dds.unit} />
+                  <Fact label="System" value={connection.dds.system} />
+                  <Fact label="Domain" value={connection.dds.domain_id} />
                   <Fact
-                    label="interface"
+                    label="Interface"
                     value={shortModule(connection.dds.interface.replace(/\.py$/i, ''))}
                     title={connection.dds.interface}
                   />
                 </>
               ) : (
-                <Fact label="side" value={sideLabel(connection.protocol, connection.side)} />
+                <Fact label="Side" value={sideLabel(connection.protocol, connection.side)} />
               )}
               <Fact
-                label="our unitCode"
+                label="Our unitCode"
                 value={hex(connection.unit_code, 2)}
                 title={hexTitle(connection.unit_code, 'unitCode')}
               />
-              {config.local_ip && <Fact label="local ip" value={config.local_ip} />}
-              {isMulticast && config.ip && <Fact label="group" value={config.ip} />}
+              {config.local_ip && <Fact label="Local IP" value={config.local_ip} />}
+              {isMulticast && config.ip && <Fact label="Group" value={config.ip} />}
             </dl>
             {connection.start_error && (
-              <p className="mt-2.5 border-t border-slate-800 pt-2.5 font-mono text-[11px] text-amber-300">
+              <p className="mt-2.5 border-t border-slate-800 pt-2.5 font-mono text-body text-amber-300">
                 Not started: {connection.start_error}
               </p>
             )}
@@ -148,7 +148,7 @@ export default function LinkOverview({ connection, sent, received, onPickPeer })
                 >
                   <div className="flex min-w-0 items-center gap-2">
                     <StatusDot on={on} pending={connection.connecting || (connection.running && !live)} />
-                    <span className="truncate text-[13px] font-medium text-slate-100">
+                    <span className="truncate text-body font-semibold text-slate-100">
                       {peer.name}
                     </span>
                     <Badge tone="slate" className="shrink-0">
@@ -157,22 +157,22 @@ export default function LinkOverview({ connection, sent, received, onPickPeer })
                       </span>
                     </Badge>
                     {spec.port !== undefined && (
-                      <span className="tnum shrink-0 font-mono text-[10px] text-slate-500">
+                      <span className="tnum shrink-0 font-mono text-meta text-slate-500">
                         :{spec.port}
                       </span>
                     )}
-                    <span className="ml-auto shrink-0 text-[10px] font-medium text-slate-500 opacity-0 transition-opacity group-hover:opacity-100">
+                    <span className="ml-auto shrink-0 text-meta font-medium text-slate-500 opacity-0 transition-opacity group-hover:opacity-100">
                       compose →
                     </span>
                   </div>
 
                   {modules && (
                     <div className="flex min-w-0 items-baseline gap-1.5">
-                      <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-slate-500">
+                      <span className="shrink-0 text-meta font-medium text-slate-500">
                         IRS
                       </span>
                       <span
-                        className="truncate font-mono text-[10px] text-slate-400"
+                        className="truncate font-mono text-meta text-slate-400"
                         title={modules.join(', ')}
                       >
                         {modules.map(shortModule).join(', ')}
@@ -181,15 +181,15 @@ export default function LinkOverview({ connection, sent, received, onPickPeer })
                   )}
 
                   <div className="grid grid-cols-2 gap-2 border-t border-slate-800/70 pt-2">
-                    <LastExchange label="last sent" tone="sky" entry={lastSent} />
-                    <LastExchange label="last received" tone="emerald" entry={lastReceived} />
+                    <LastExchange label="Last sent" tone="sky" entry={lastSent} />
+                    <LastExchange label="Last received" tone="emerald" entry={lastReceived} />
                   </div>
                 </button>
               );
             })}
           </div>
 
-          <p className="flex items-center gap-1.5 px-1 font-mono text-[10px] text-slate-500">
+          <p className="flex items-center gap-1.5 px-1 text-meta text-slate-500">
             <Radio size={11} />
             Last seen is taken from the console's current window, not a lifetime total.
           </p>
@@ -202,8 +202,8 @@ export default function LinkOverview({ connection, sent, received, onPickPeer })
 function Fact({ label, value, title }) {
   return (
     <div className="flex items-baseline gap-1.5" title={title}>
-      <dt className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{label}</dt>
-      <dd className="font-mono text-[11px] text-slate-200">{value}</dd>
+      <dt className="text-meta font-medium text-slate-500">{label}</dt>
+      <dd className="font-mono text-body text-slate-200">{value}</dd>
     </div>
   );
 }
@@ -211,25 +211,25 @@ function Fact({ label, value, title }) {
 function LastExchange({ label, tone, entry }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+      <span className="text-meta font-medium text-slate-500">
         {label}
       </span>
       {entry ? (
         <>
           <span
             className={cx(
-              'truncate text-[11px] font-medium',
+              'truncate text-body font-medium',
               tone === 'sky' ? 'text-sky-300' : 'text-emerald-300',
             )}
           >
             {entry.message_name}
           </span>
-          <span className="tnum font-mono text-[10px] text-slate-500">
+          <span className="tnum font-mono text-meta text-slate-500">
             {formatTime(entry.timestamp)} · {entry.op_code_hex}
           </span>
         </>
       ) : (
-        <span className="text-[11px] text-slate-500">—</span>
+        <span className="text-body text-slate-500">—</span>
       )}
     </div>
   );
