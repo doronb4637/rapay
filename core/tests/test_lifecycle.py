@@ -3,7 +3,11 @@ Lifecycle edges: failed starts, close() releasing waiters, restarts, and units
 that come back after being dropped.
 """
 import socket
+import subprocess
+import sys
+import textwrap
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +15,8 @@ from core.connections.config import ConnectionConfig
 from core.connections.framing import pack_message
 from core.connections.multicast import MulticastConnection
 from core.tests._messages import MESSAGES, TEXT_UNIT_CODE
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _tcp(side, *ports):
@@ -153,3 +159,24 @@ def test_a_multicast_receiver_joins_its_group():
     except OSError as exc:  # no multicast-capable interface here
         pytest.skip(f"multicast join unavailable: {exc}")
     sock.close()
+
+
+def test_a_connection_left_open_is_closed_at_exit(free_port):
+    """Core closes what the caller did not. The probe hook is registered before
+    the units, so it runs after their exit-time closes."""
+    script = textwrap.dedent(f"""
+        import threading
+        from core.connections.manager import ConnectionManager
+        units = []
+        threading._register_atexit(lambda: print("open at exit:", [u.active_units for u in units]))
+        manager = ConnectionManager()
+        units += [manager.create("server", {_tcp("server", free_port)!r}),
+                  manager.create("client", {_tcp("client", free_port)!r})]
+        manager.start_all()
+        assert units[0].wait_for_connected_units("Peer0", timeout=3)
+    """)
+    result = subprocess.run([sys.executable, "-c", script], cwd=REPO_ROOT,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert "open at exit: [set(), set()]" in result.stdout
+    assert "Traceback" not in result.stderr
