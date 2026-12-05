@@ -54,6 +54,8 @@ INTERFACE = "core.DDS.Interfaces.example_interface"
 QOS_FILE = str(Path(__file__).resolve().parent / "qos_fixture.xml")
 
 SENSOR, CONTROL = "SensorUnit", "ControlUnit"
+#: Topic names are wire type names, and the example types pin `Example_PSM::...`.
+TRACK, STATUS, REPORT = (cls.type_support.type_name for cls in (Track, Status, SensorReport))
 SENSOR_CODE, CONTROL_CODE = 0x01, 0x02
 #: Well outside the default range so a stray participant on the machine cannot
 #: join a test's domain.
@@ -183,16 +185,16 @@ def test_each_unit_gets_its_own_view_of_the_example_interface():
     sensor = resolve_unit(INTERFACE, SENSOR)
     assert (sensor.unit_code, sensor.system) == (SENSOR_CODE, "ExampleSystem")
     assert sensor.peers == ((CONTROL, CONTROL_CODE),)
-    track, status = sensor.topic_named("Track"), sensor.topic_named("Status")
-    assert (track.name, track.sample_type, track.direction) == ("Track", Track, TopicDirection.PUBLISH)
+    track, status = sensor.topic_named(TRACK), sensor.topic_named(STATUS)
+    assert (track.name, track.sample_type, track.direction) == (TRACK, Track, TopicDirection.PUBLISH)
     assert (track.publishers, track.subscribers) == ((), (CONTROL,))
-    assert (status.name, status.direction, status.publishers) == ("Status", TopicDirection.SUBSCRIBE, (CONTROL,))
+    assert (status.name, status.direction, status.publishers) == (STATUS, TopicDirection.SUBSCRIBE, (CONTROL,))
 
     control = resolve_unit(INTERFACE, CONTROL)
     assert control.peers == ((SENSOR, SENSOR_CODE),)
     assert {spec.name: spec.direction for spec in control.topics} == {
-        "Status": TopicDirection.PUBLISH, "Track": TopicDirection.SUBSCRIBE,
-        "SensorReport": TopicDirection.SUBSCRIBE}
+        STATUS: TopicDirection.PUBLISH, TRACK: TopicDirection.SUBSCRIBE,
+        REPORT: TopicDirection.SUBSCRIBE}
 
 
 def generated_copy(tmp_path: Path, idl_folder: str = "pyIdl") -> Path:
@@ -458,9 +460,9 @@ def test_entity_qos_honors_topic_filters_with_or_without_a_profile(profile):
 # --------------------------------------------------------------------------- #
 # Selectors: topics, not opcodes
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("selector", [Track, Track(), "Track"])
+@pytest.mark.parametrize("selector", [Track, Track(), TRACK])
 def test_a_topic_is_selected_by_class_sample_or_name(selector):
-    assert build()._message_key(selector) == "Track"
+    assert build()._message_key(selector) == TRACK
 
 
 def test_an_opcode_is_refused_with_the_reason():
@@ -495,60 +497,74 @@ def test_a_second_copy_of_a_topic_class_shows_both_modules():
 # --------------------------------------------------------------------------- #
 # Inbound: who sent it
 # --------------------------------------------------------------------------- #
-def test_the_sender_comes_from_a_source_id_system_id():
+class FakeReader:
+    """Stands in for a DataReader: `take_data_async` yields the given samples."""
+
+    def __init__(self, *samples) -> None:
+        self.samples = samples
+
+    async def take_data_async(self):
+        for sample in self.samples:
+            yield sample
+
+
+def read(connection: DdsConnection, topic: str, *samples) -> None:
+    """Run the real read loop over `samples`, on the loop thread."""
+    connection._loop_thread.await_coroutine(connection._read_loop(spec_of(connection, topic), FakeReader(*samples)))
+
+
+def collect(connection: DdsConnection, cls, unit_name: str) -> list:
+    """Register a callback on (unit_name, cls) and return the list it fills."""
+    received: list = []
+    connection.handle_on_receive(cls, received.append, unit_name=unit_name)
+    return received
+
+
+def settle(received: list, count: int) -> list:
+    """Callbacks run on executor threads: wait until `count` arrived."""
+    for _ in range(100):
+        if len(received) >= count:
+            break
+        threading.Event().wait(0.02)
+    return received
+
+
+def test_a_sole_publisher_gets_the_sample_whatever_the_source_id_says():
+    """An Interface unit is a side, not a real unit: a code it does not
+    define (here 0x99) must not cost the sample."""
     control = build(CONTROL)
-    assert control._sending_unit(sample_from(Track, SENSOR_CODE), spec_of(control, "Track")) == SENSOR
+    received = collect(control, Track, SENSOR)
+    read(control, TRACK, *(sample_from(Track, code, track_id=code) for code in (0, SENSOR_CODE, CONTROL_CODE, 0x99)))
+    assert [m.track_id for m in settle(received, 4)] == [0, SENSOR_CODE, CONTROL_CODE, 0x99]
 
 
-def test_platform_and_module_ids_do_not_pick_the_sender():
-    control = build(CONTROL)
-    sample = sample_from(Track, SENSOR_CODE)
-    sample.A_sourceID.A_platformId, sample.A_sourceID.A_moduleId = 1, CONTROL_CODE
-    assert control._sending_unit(sample, spec_of(control, "Track")) == SENSOR
-
-
-def test_a_sample_without_source_id_falls_back_to_the_sole_publisher(tmp_path):
+def test_a_sample_without_source_id_reaches_the_sole_publishers_route(tmp_path):
     b = build("B", write_interface(tmp_path, """\
         A = DdsUnit(unitCode=1, publish=(Plain,))
         B = DdsUnit(unitCode=2, subscribe=(Plain,))
         """, types=NO_SOURCE_ID))
-    spec = spec_of(b, "Plain")
-    assert b._sending_unit(spec.sample_type(), spec) == "A"
+    plain = spec_of(b, "Plain").sample_type
+    received = collect(b, plain, "A")
+    read(b, "Plain", plain(x=4))
+    assert [m.x for m in settle(received, 1)] == [4]
 
 
-def test_an_unstamped_source_id_falls_back_to_the_sole_publisher():
-    control = build(CONTROL)
-    assert control._sending_unit(Track(), spec_of(control, "Track")) == SENSOR
-
-
-def test_with_several_publishers_the_source_id_decides(tmp_path):
-    b = build("B", write_interface(tmp_path, THREE_UNITS))
-    assert b._sending_unit(sample_from(Track, 0x0C), spec_of(b, "Track")) == "C"
-    assert b._sending_unit(sample_from(Track, 0x0A), spec_of(b, "Track")) == "A"
-
-
-def test_a_units_own_samples_are_filtered(tmp_path):
-    path = write_interface(tmp_path, """\
+def test_our_own_writes_are_not_filtered(tmp_path):
+    a = build("A", write_interface(tmp_path, """\
         A = DdsUnit(unitCode=1, publish=(Track,), subscribe=(Track,))
         B = DdsUnit(unitCode=2, publish=(Track,), subscribe=(Track,))
-        """)
-    a = build("A", path)
-    assert a._sending_unit(sample_from(Track, 1), spec_of(a, "Track")) is None
-    assert a._sending_unit(sample_from(Track, 2), spec_of(a, "Track")) == "B"
+        """))
+    received = collect(a, Track, "B")
+    read(a, TRACK, sample_from(Track, 1, track_id=6))
+    assert [m.track_id for m in settle(received, 1)] == [6]
 
 
-def test_a_peer_the_interface_does_not_list_as_publisher_is_dropped_and_warned_once(tmp_path, caplog):
+def test_with_several_publishers_every_publishers_route_gets_the_sample(tmp_path):
     b = build("B", write_interface(tmp_path, THREE_UNITS))
-    with caplog.at_level(logging.WARNING, logger="connmgr.dds"):
-        for _ in range(3):
-            assert b._sending_unit(sample_from(Status, 0x0C), spec_of(b, "Status")) is None
-    warnings = [r for r in caplog.records if "does not list C as publishing it" in r.message]
-    assert len(warnings) == 1, "a cause is warned about once, not once per sample"
-
-
-def test_a_sample_from_an_unknown_unit_code_is_dropped():
-    control = build(CONTROL)
-    assert control._sending_unit(sample_from(Track, 0x99), spec_of(control, "Track")) is None
+    from_a, from_c = collect(b, Track, "A"), collect(b, Track, "C")
+    read(b, TRACK, sample_from(Track, 0x0A, track_id=8))
+    assert [m.track_id for m in settle(from_a, 1)] == [8]
+    assert [m.track_id for m in settle(from_c, 1)] == [8], "the source id must not pick a side"
 
 
 # --------------------------------------------------------------------------- #
@@ -559,7 +575,7 @@ def test_a_callback_registered_by_class_gets_the_topics_samples():
     received: list = []
     done = threading.Event()
     control.handle_on_receive(Track, lambda message: (received.append(message), done.set()))
-    dispatch(control, SENSOR, "Track", sample_from(Track, SENSOR_CODE, track_id=41))
+    dispatch(control, SENSOR, TRACK, sample_from(Track, SENSOR_CODE, track_id=41))
     assert done.wait(5), "the callback registered for Track never fired"
     assert received[0].track_id == 41
 
@@ -568,7 +584,7 @@ def test_receive_message_by_class_returns_the_sample(receive_in_background):
     control = build(CONTROL)
     background = receive_in_background(control, Track, None, 5.0)
     threading.Event().wait(0.3)  # subscribe-or-drop: let the subscription arm
-    dispatch(control, SENSOR, "Track", sample_from(Track, SENSOR_CODE, track_id=7))
+    dispatch(control, SENSOR, TRACK, sample_from(Track, SENSOR_CODE, track_id=7))
     background.join()
     assert background.result.track_id == 7
 
@@ -586,18 +602,18 @@ def test_route_decorator_takes_a_topic_class(manager):
             done.set()
 
     control = manager.create("control", dds_config(CONTROL), handler_class=SensorHandler)
-    dispatch(control, SENSOR, "Track", sample_from(Track, SENSOR_CODE, track_id=5))
+    dispatch(control, SENSOR, TRACK, sample_from(Track, SENSOR_CODE, track_id=5))
     assert done.wait(5) and received[0].track_id == 5
 
 
 def test_subscribing_to_a_topic_the_unit_only_publishes_fails_loudly():
-    with pytest.raises(ValueError, match="does not subscribe 'Status'"):
+    with pytest.raises(ValueError, match=f"does not subscribe '{STATUS}'"):
         build(CONTROL).handle_on_receive(Status, lambda message: None)
 
 
 def test_subscribing_for_a_unit_that_does_not_publish_the_topic_fails_loudly(tmp_path):
     b = build("B", write_interface(tmp_path, THREE_UNITS))
-    with pytest.raises(ValueError, match="'C' does not publish 'Status'"):
+    with pytest.raises(ValueError, match=f"'C' does not publish '{STATUS}'"):
         b.handle_on_receive(Status, lambda message: None, unit_name="C")
 
 
@@ -612,24 +628,15 @@ def test_unit_name_comes_from_the_interface_only_when_unambiguous(tmp_path):
 # --------------------------------------------------------------------------- #
 # Sending
 # --------------------------------------------------------------------------- #
-def test_a_sample_is_sent_on_its_classs_topic_stamped_with_its_source():
+def test_a_sample_is_sent_on_its_classs_topic_exactly_as_given():
     sensor = build(SENSOR)
-    sensor._writers["Track"] = writer = RecordingWriter()
+    sensor._writers[TRACK] = writer = RecordingWriter()
     sample = Track(track_id=3)
     sensor.send_message(sample)
     assert writer.written == [sample]
     source_id = sample.A_sourceID
-    assert (source_id.A_platformId, source_id.A_systemId, source_id.A_moduleId) == (0, SENSOR_CODE, 0), \
-        "only the unit code is ours to stamp"
-
-
-def test_a_caller_set_system_id_is_not_overwritten():
-    sensor = build(SENSOR)
-    sensor._writers["Track"] = RecordingWriter()
-    sample = Track()
-    sample.A_sourceID.A_systemId = 111
-    sensor.send_message(sample)
-    assert sample.A_sourceID.A_systemId == 111
+    assert (source_id.A_platformId, source_id.A_systemId, source_id.A_moduleId) == (0, 0, 0), \
+        "core never stamps A_sourceID"
 
 
 def test_send_before_start_says_so():
@@ -643,13 +650,13 @@ def test_send_refuses_raw_bytes():
 
 
 def test_send_on_a_topic_the_unit_only_subscribes_is_refused():
-    with pytest.raises(ValueError, match="does not publish 'Status'"):
+    with pytest.raises(ValueError, match=f"does not publish '{STATUS}'"):
         build(SENSOR).send_message(Status())
 
 
 def test_periodic_sending_is_keyed_by_topic():
     sensor = build(SENSOR)
-    sensor._writers["Track"] = writer = RecordingWriter()
+    sensor._writers[TRACK] = writer = RecordingWriter()
     sensor.periodic_sending(Track(track_id=3), 0.02)
     deadline = threading.Event()
     for _ in range(100):
@@ -662,7 +669,7 @@ def test_periodic_sending_is_keyed_by_topic():
 
 def test_a_named_destination_is_checked():
     sensor = build(SENSOR)
-    sensor._writers["Track"] = writer = RecordingWriter()
+    sensor._writers[TRACK] = writer = RecordingWriter()
     sensor.send_message(Track(), unit_name=CONTROL)
     assert len(writer.written) == 1
     with pytest.raises(ValueError, match="does not subscribe"):
@@ -674,9 +681,9 @@ def test_unknown_dds_config_keys_are_refused():
         ConnectionConfig.from_json(dds_config(domainID=3))
 
 def test_a_header_block_is_refused_with_the_reason():
-    """The sender's location is fixed (A_sourceID.A_systemId); a config that
-    still tries to set it must not believe it is in force."""
-    with pytest.raises(ValueError, match="A_sourceID"):
+    """Core never reads the sender off a sample; a config that still tries to
+    say where it is must not believe it is in force."""
+    with pytest.raises(ValueError, match="reads A_sourceID itself"):
         ConnectionConfig.from_json(dds_config(header={"field": "header"}))
 
 
@@ -746,7 +753,7 @@ def test_a_failed_start_closes_what_it_created(monkeypatch):
 def test_two_units_talk_over_a_real_domain(manager):
     """
     The end-to-end proof: each unit gets exactly the entities the Interface
-    gives it, and samples flow both ways, attributed from their A_sourceID.
+    gives it, and samples flow both ways, attributed to the sole publisher.
 
     This is what fails if `rti.asyncio` stops being imported (no
     `take_data_async`) -- which none of the offline tests above can catch.
@@ -755,8 +762,8 @@ def test_two_units_talk_over_a_real_domain(manager):
     control = manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
     control.start()
     sensor.start()
-    assert (set(sensor._writers), set(sensor._readers)) == ({"Track", "SensorReport"}, {"Status"})
-    assert (set(control._writers), set(control._readers)) == ({"Status"}, {"Track", "SensorReport"})
+    assert (set(sensor._writers), set(sensor._readers)) == ({TRACK, REPORT}, {STATUS})
+    assert (set(control._writers), set(control._readers)) == ({STATUS}, {TRACK, REPORT})
 
     # TRANSIENT_LOCAL durability in the profile means a sample published before
     # discovery completes is still delivered, so no sleep is load-bearing here.
@@ -764,12 +771,11 @@ def test_two_units_talk_over_a_real_domain(manager):
         Track, timeout=15,
         trigger_function=lambda: sensor.send_message(Track(track_id=99, x=1.5)))
     assert track.track_id == 99 and track.x == 1.5
-    assert track.A_sourceID.A_systemId == SENSOR_CODE
 
     status = sensor.receive_message(
         Status, timeout=15,
         trigger_function=lambda: control.send_message(Status(healthy=False, message="degraded")))
-    assert status.message == "degraded" and status.A_sourceID.A_systemId == CONTROL_CODE
+    assert status.message == "degraded"
 
 
 # --------------------------------------------------------------------------- #

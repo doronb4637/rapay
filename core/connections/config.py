@@ -457,8 +457,8 @@ _DDS_REFUSED_KEYS: dict[tuple[str, ...], str] = {
     STRUCTURES_KEYS: "Structures are IRS message layouts; DDS samples are typed by their classes",
     tuple(sorted(ECHO_KEYS)): "the echo transmits raw bytes, which a DataWriter cannot publish "
                               "-- use LIVELINESS QoS in the QoS profile instead",
-    ("header",): "the sender is always read from the sample's A_sourceID.A_systemId; there is "
-                 "nothing to configure",
+    ("header",): "core never reads the sender off a sample: it is dispatched as every "
+                 "publisher of its topic, and the application reads A_sourceID itself",
 }
 
 #: Every key a DDS config may carry.

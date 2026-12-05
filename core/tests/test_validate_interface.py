@@ -202,28 +202,12 @@ def test_the_example_dds_interface_is_valid():
     assert validate("core.DDS.Interfaces.example_interface") == []
 
 
-def test_several_publishers_and_no_source_id_are_reported(tmp_path):
-    """Every sample would be unattributable and silently dropped."""
-    problems = dds_problems(tmp_path, """\
-        A = DdsUnit(unitCode=0x0A, publish=(Plain,))
+def test_several_publishers_without_a_source_id_are_not_a_problem(tmp_path):
+    """Telling the senders apart is the application's resolver's job, not the Interface's."""
+    assert dds_problems(tmp_path, """\
+        A = DdsUnit(unitCode=0x0A, publish=(Plain,), subscribe=(Plain,))
         B = DdsUnit(unitCode=0x0B, subscribe=(Plain,))
         C = DdsUnit(unitCode=0x0C, publish=(Plain,))
-        """)
-    assert "unit B subscribes Plain and it has 2 publishers ['A', 'C']" in problems
-
-
-def test_a_topic_the_unit_also_publishes_needs_a_source_id(tmp_path):
-    problems = dds_problems(tmp_path, """\
-        A = DdsUnit(unitCode=1, publish=(Plain,), subscribe=(Plain,))
-        B = DdsUnit(unitCode=2, publish=(Plain,), subscribe=(Plain,))
-        """)
-    assert "hears its own writes" in problems
-
-
-def test_one_publisher_needs_no_source_id(tmp_path):
-    assert dds_problems(tmp_path, """\
-        A = DdsUnit(unitCode=1, publish=(Plain,))
-        B = DdsUnit(unitCode=2, subscribe=(Plain,))
         """) == ""
 
 

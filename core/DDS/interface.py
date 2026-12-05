@@ -32,7 +32,8 @@ class DdsUnit:
     One unit of the system. Its name is the variable it is bound to in the
     Interface; a topic's name is its class's wire type name.
 
-    `unitCode` is what every sample carries as `A_sourceID.A_systemId`.
+    A unit is a SIDE of the conversation, not a real unit: `unitCode` names it
+    in the Interface and is never compared with anything a sample carries.
     """
 
     unitCode: int
