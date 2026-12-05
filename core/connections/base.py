@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import atexit
 import concurrent.futures
+# Registers the thread-pool join at import, so every connection's exit-time close (registered later) runs before it.
+import concurrent.futures.thread
 import logging
 import threading
 from abc import ABC, abstractmethod
@@ -205,7 +207,8 @@ class Connection(ABC):
         self._echo: EchoSettings = config.echo
         self._unit_echo: dict[UnitName, EchoSettings] = config.unit_echoes
         self._echo_supervisor: UnitEchoSupervisor = UnitEchoSupervisor(self)
-        atexit.register(self.close)
+        # atexit waits for all thread to join before running, but rti park a thread untill it is closed hence the process will never finish running.
+        threading._register_atexit(self.close)
 
     # ------------------------------------------------------------------ #
     # Unit resolution

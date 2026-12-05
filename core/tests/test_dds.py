@@ -864,3 +864,36 @@ def test_wait_for_connected_units_waits_for_discovery(manager):
             break
         threading.Event().wait(0.1)
     assert sensor.active_units == set(), "a peer that closes is unmatched and disconnected"
+
+
+@requires_license
+def test_a_process_that_never_closes_its_connection_still_exits():
+    """rti.asyncio parks a thread-pool worker in a DDS wait only close() ends, and
+    Python joins that worker before `atexit` runs. Core closes from a threading
+    exit hook instead, which runs first, so the process ends."""
+    config = dds_config(SENSOR, domain_id=TEST_DOMAIN, qos_file=QOS_FILE)
+    script = ("from core.connections.manager import ConnectionManager\n"
+              f"ConnectionManager().create('sensor', {config!r}).start()\n")
+    result = subprocess.run([sys.executable, "-c", script], cwd=REPO_ROOT,
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@requires_license
+def test_a_close_that_fails_at_exit_is_reported_and_the_process_still_exits():
+    """The teardown fails before rti.asyncio's waiter is cancelled, so the worker
+    stays parked. The raising close must end the exit hooks, skipping the join on
+    that worker; swallowing the error instead would hang here."""
+    config = dds_config(SENSOR, domain_id=TEST_DOMAIN, qos_file=QOS_FILE)
+    script = textwrap.dedent(f"""
+        from core.connections.manager import ConnectionManager
+        unit = ConnectionManager().create('sensor', {config!r})
+        unit.start()
+        async def failing_stop():
+            raise RuntimeError("simulated teardown failure")
+        unit._do_stop = failing_stop
+    """)
+    result = subprocess.run([sys.executable, "-c", script], cwd=REPO_ROOT,
+                            capture_output=True, text=True, timeout=30)
+    assert "RuntimeError: simulated teardown failure" in result.stderr
