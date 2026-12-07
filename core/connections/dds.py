@@ -59,7 +59,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from .dds_config import DEFAULT_LICENSE_FILE, DdsUnitConfig, TopicDirection, TopicSpec
 
@@ -335,6 +335,39 @@ class DdsConnection(Connection):
                 self._mark_unit_connected(unit)
             else:
                 self._mark_unit_disconnected(unit)
+        # A match change that flips no unit must still wake `wait_for_subscribers`.
+        self._notify_state_change()
+
+    def wait_for_subscribers(self, topics: Iterable[Any], timeout: float | int | None = None) -> bool:
+        """
+        Block until every topic in `topics` has at least one remote subscriber
+        matched to this unit's DataWriter. Raises 'TimeOutError' on timeout.
+
+        Raises `ValueError` for a topic this unit does not publish, `TypeError`
+        for an int selector.
+        """
+        needs: dict[str, int] = {}
+        for topic in topics:
+            spec = self._dds.topic_for(topic)
+            if not spec.publishes:
+                raise ValueError(
+                    f"{self._dds.unit} does not publish {spec.name!r} in the DDS Interface, so it "
+                    f"has no DataWriter to be subscribed")
+            # Our own reader always matches our own writer.
+            needs[spec.name] = 1 + spec.subscribes
+
+        def all_subscribed() -> bool:
+            for name, count in needs.items():
+                writer = self._writers.get(name)
+                if writer is None or writer.publication_matched_status.current_count < count:
+                    return False
+            return True
+
+        wait_timeout = timeout + 1 if timeout is not None else None
+        met: bool = self._loop_thread.await_coroutine(
+            self._wait_for_units(all_subscribed, timeout), timeout=wait_timeout)
+        if not met:
+            raise TimeoutError(f"Topics {topics!r} weren't subscribed in time")
 
     def _create_entities(self, participant: dds.DomainParticipant, spec: TopicSpec) -> None:
         """

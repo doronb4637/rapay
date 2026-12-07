@@ -59,6 +59,7 @@ Modular, JSON-configured connection library (TCP, UDP, Multicast, RTI Connext DD
 - `on_connect` does not fire retroactively; callers registering on an already-connected unit must handle that themselves.
 - DDS has no per-unit transport: `_do_disconnect_unit` closes nothing and echo is rejected on DDS configs.
 - A DDS peer is connected once every topic it shares with us is matched, by count (`DdsConnection._refresh_peers`, driven by match listeners); a topic shared with several peers waits for all of them.
+- `DdsConnection.wait_for_subscribers(topics)` is the looser readiness check for peers that do not subscribe every listed topic: each named topic's writer needs one remote match. `_refresh_peers` wakes waiters on every match change, not only on unit transitions.
 - Every transition calls `_notify_state_change()`, which swaps in a fresh `asyncio.Event` rather than clearing the old one.
 - `wait_for_connected_units` raises `ValueError` for unknown names or counts above what is configured.
 

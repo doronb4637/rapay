@@ -868,6 +868,51 @@ def test_publishing_and_subscribing_a_topic_counts_our_own_match(tmp_path):
     assert refresh(a) == {"B"}
 
 
+def test_wait_for_subscribers_needs_a_match_on_every_listed_topic():
+    track, report = MatchedEndpoint(1), MatchedEndpoint(0)
+    sensor = with_endpoints(build(SENSOR), {Track: track, SensorReport: report}, {Status: MatchedEndpoint()})
+    assert sensor.wait_for_subscribers([Track], timeout=1) is True
+    assert sensor.wait_for_subscribers([Track, REPORT], timeout=0.2) is False
+
+    result: list = []
+    waiter = threading.Thread(
+        target=lambda: result.append(sensor.wait_for_subscribers([Track, SensorReport()], timeout=10)))
+    waiter.start()
+    threading.Event().wait(0.2)  # let the waiter park before the match arrives
+    report.set(1)
+    refresh(sensor)  # what a match listener does
+    waiter.join(timeout=10)
+    assert result == [True], "a match change wakes the waiter even though no unit connects"
+
+
+def test_wait_for_subscribers_does_not_count_our_own_reader(tmp_path):
+    a = build("A", write_interface(tmp_path, """\
+        A = DdsUnit(unitCode=1, publish=(Track,), subscribe=(Track,))
+        B = DdsUnit(unitCode=2, subscribe=(Track,))
+        """))
+    writer = MatchedEndpoint(1)
+    with_endpoints(a, {Track: writer}, {Track: MatchedEndpoint(1)})
+    assert a.wait_for_subscribers([Track], timeout=0.2) is False, "the one match is our own reader"
+    writer.set(2)
+    assert a.wait_for_subscribers([Track], timeout=1) is True
+
+
+def test_wait_for_subscribers_refuses_a_topic_this_unit_does_not_publish():
+    with pytest.raises(ValueError, match="does not publish"):
+        build(SENSOR).wait_for_subscribers([Status], timeout=1)
+    with pytest.raises(TypeError):
+        build(SENSOR).wait_for_subscribers([0x10], timeout=1)
+
+
+@requires_license
+def test_wait_for_subscribers_waits_for_discovery(manager):
+    sensor = manager.create("sensor", dds_config(SENSOR, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    sensor.start()
+    assert sensor.wait_for_subscribers([Track], timeout=1) is False, "no subscriber is up yet"
+    manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE)).start()
+    assert sensor.wait_for_subscribers([Track, SensorReport], timeout=15) is True
+
+
 def test_a_peer_is_not_connected_before_start():
     assert build(SENSOR).active_units == set()
 
