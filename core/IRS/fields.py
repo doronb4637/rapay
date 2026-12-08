@@ -1,6 +1,6 @@
 # logic/fields.py
 import struct
-from enum import IntEnum
+from enum import IntEnum, IntFlag, Flag
 from typing import Any
 from .buffers import BinaryReader, BinaryWriter, get_packer
 from .constants import *
@@ -41,19 +41,18 @@ class Field(BaseField):
 
 class EnumField(BaseField):
     __slots__ = ('enum_class', 'packer',)
-    def __init__(self, enum_class: type[IntEnum], field_name: str = None) -> None:
+    def __init__(self, enum_class: type[IntEnum] | type[IntFlag], field_name: str = None) -> None:
         self.enum_class = enum_class
         self._name = field_name
         enum_fmt = getattr(enum_class, '_baseType_', Byte)
         self.packer = get_packer(enum_fmt)
 
-    def from_bytes(self, reader: BinaryReader, instance: Any = None) -> IntEnum | None:
+    def from_bytes(self, reader: BinaryReader, instance: Any = None) -> IntEnum | IntFlag | None:
         packer = self.packer
         offset = reader.offset
         reader.offset = offset + packer.size
         value = packer.unpack_from(reader.data, offset)[0]
-        # value2member_map is identical to self.enum_class(value) but works much faster
-        member = self.enum_class._value2member_map_.get(value)
+        member = self.enum_class(value)
         if member is not None:
             return member
         if value == 0:
@@ -70,7 +69,7 @@ class EnumField(BaseField):
             raw_val = value
         writer.buffer += self.packer.pack(raw_val)
 
-    def from_dict(self, value: str | int | None) -> IntEnum | None:
+    def from_dict(self, value: str | int | None) -> IntEnum | IntFlag | None:
         if value is None:
             return None
         return self.enum_class[value] if isinstance(value, str) else self.enum_class(value)
@@ -82,9 +81,11 @@ class EnumField(BaseField):
             return value.name
         return self.enum_class(value).name
 
-    def fill(self) -> IntEnum | None:
+    def fill(self) -> IntEnum | IntFlag | None:
         """None is the deliberate to_bytes writes it as 0"""
         try:
             return self.enum_class(0)
         except (KeyError, ValueError):
             return None
+
+

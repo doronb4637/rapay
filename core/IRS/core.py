@@ -1,7 +1,7 @@
 # logic/core.py
 from typing import Any, Type, TypeVar
 from typing_extensions import dataclass_transform
-from enum import IntEnum
+from enum import IntEnum, IntFlag
 from beartype.door import is_bearable
 
 
@@ -83,7 +83,7 @@ class MessageMeta(type):
                 field._name = field_name
                 fields_list.append(field)
                 namespace.pop(field_name, None)
-            elif isinstance(field_type, type) and issubclass(field_type, IntEnum):
+            elif isinstance(field_type, type) and (issubclass(field_type, (IntEnum, IntFlag))):
                 fields_list.append(EnumField(field_type, field_name))
             else:
                 field = field_type()

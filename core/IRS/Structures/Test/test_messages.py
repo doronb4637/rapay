@@ -7,7 +7,6 @@ arriving on opcode 60 can only have come from the server (22) and a TrackReport
 on the same opcode only from the client (21).
 """
 from enum import IntEnum
-
 from IRS import *
 
 #: One opcode, both directions -- see the module docstring.

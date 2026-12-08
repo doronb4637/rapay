@@ -1,6 +1,5 @@
 from IRS import *
-from enum import IntEnum
-
+from enum import IntEnum, IntFlag
 
 from dataclasses import dataclass
 
@@ -35,6 +34,19 @@ class S_Area(BitField):
     br: E_Mode = 2
     bl: E_Mode = 2
 
+@baseType(1)
+class E_doron(IntFlag):
+    d = 0x0001
+    o = 0x0002
+    r = 0x0004
+    n = 0x0008
+
+@baseType(1)
+class E_doron2(IntEnum):
+    d = 0x0001
+    o = 0x0002
+    r = 0x0004
+    n = 0x0008
 
 class Data(Structure):
     num1: int = Byte
