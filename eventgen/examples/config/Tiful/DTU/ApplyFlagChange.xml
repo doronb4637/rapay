@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Was `setGeneralFlag.xml`. -->
+<UseCase name="Apply Flag Change">
+    <Trigger message="SetGeneralFlag"/>
+
+    <VariablesDefinition>
+        <Variable name="which" type="enum"/>
+        <Variable name="to"    type="int"/>
+    </VariablesDefinition>
+
+    <Sequence>
+        <Process>
+            <Flag  set="local.which"/>
+            <value set="local.to"/>
+        </Process>
+
+        <Set target="global.flagStatus[local.which]" value="local.to"/>
+        <Log text="flag ${local.which} is now ${local.to}"/>
+
+        <Send message="GeneralFlag">
+            <Payload>
+                <Flag  value="local.which"/>
+                <value value="local.to"/>
+            </Payload>
+        </Send>
+
+        <Terminate status="PASSED"/>
+    </Sequence>
+</UseCase>

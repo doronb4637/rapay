@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../../core/configs/connection.schema.json",
+  "protocol": "tcp",
+  "side": "server",
+  "ip": "127.0.0.1",
+  "local_ip": "127.0.0.1",
+  "unitCode": 1,
+  "connections": {
+    "DTU": {
+      "port": 15200,
+      "unitCode": 2,
+      "Structures": ["core/IRS/Structures/Tiful/tiful_to_dtu.py"]
+    }
+  }
+}

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Was `getGeneralFlag.xml`. The trigger now lives in the file, so adding a use
+     case is one edit and it can carry a descriptive name instead of being forced
+     to match the message it answers. -->
+<UseCase name="Answer Flag Query">
+    <Trigger message="GetGeneralFlag" concurrency="parallel" limit="4"/>
+
+    <VariablesDefinition>
+        <Variable name="asked" type="enum"/>
+    </VariablesDefinition>
+
+    <Sequence>
+        <Process>
+            <Flag set="local.asked"/>
+        </Process>
+
+        <Send message="GeneralFlag">
+            <Payload>
+                <Flag  value="local.asked"/>
+                <!-- The ICD field is `value`, not `status`: every use case in the
+                     original sample addressed a field GeneralFlag does not have. -->
+                <value value="global.flagStatus[local.asked]"/>
+            </Payload>
+        </Send>
+
+        <Terminate status="PASSED"/>
+    </Sequence>
+</UseCase>

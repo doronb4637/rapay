@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Use case schema, for EDITOR support: autocomplete, and a red squiggle under a
+    misspelt element or a missing required attribute while you type.
+
+    It is not the enforcing layer, and cannot be. Field elements are named after
+    fields of a message, so their names are data, not schema, and the only thing that
+    knows `GeneralFlag` has `Flag` and `value` (and not `status`) is the message class
+    itself. `usecase/binder.py` checks every one against the real IRS layout, which is
+    strictly stronger than any schema here could be; `usecase/loader.py` does the
+    structural checks this file describes. Nothing at run time reads this file, and
+    the stdlib parser does not validate XSD, so there is no dependency to install.
+
+    To use it in an editor, point at it from the document:
+        <UseCase name="..."
+                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xsi:noNamespaceSchemaLocation="../../../eventgen/usecase/eventgen.xsd">
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="unqualified">
+
+    <!-- A field is named by its own element, so any name is allowed here and the
+         binder checks it. `<Field name="Header.Id"/>` is the explicit spelling. -->
+    <xs:complexType name="FieldContainer">
+        <xs:sequence>
+            <xs:any minOccurs="0" maxOccurs="unbounded" processContents="skip"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:simpleType name="Concurrency">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="single"/>   <!-- drop the trigger while running -->
+            <xs:enumeration value="restart"/>  <!-- abort the old run, start a new one -->
+            <xs:enumeration value="parallel"/> <!-- up to limit= at once -->
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="VariableType">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="int"/>
+            <xs:enumeration value="float"/>
+            <xs:enumeration value="bool"/>
+            <xs:enumeration value="string"/>
+            <xs:enumeration value="enum"/>
+            <xs:enumeration value="dict"/>
+            <xs:enumeration value="list"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <!-- Steps -->
+    <xs:complexType name="Send">
+        <xs:sequence>
+            <xs:element name="Payload" type="FieldContainer" minOccurs="0"/>
+        </xs:sequence>
+        <xs:attribute name="message" type="xs:string" use="required"/>
+        <xs:attribute name="id" type="xs:string"/>
+        <!-- Milliseconds. Detaches a drift compensated loop that outlives the run,
+             re-reading every value on every tick. -->
+        <xs:attribute name="periodic" type="xs:string"/>
+        <!-- A pre-canned JSON body from the peer's payloads/ directory. -->
+        <xs:attribute name="payload" type="xs:string"/>
+        <!-- Only when one name is registered on several opcodes. -->
+        <xs:attribute name="opcode" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="Receive">
+        <xs:complexContent>
+            <xs:extension base="FieldContainer">
+                <xs:attribute name="message" type="xs:string" use="required"/>
+                <xs:attribute name="id" type="xs:string"/>
+                <xs:attribute name="timeout" type="xs:string"/>   <!-- ms, default 3000 -->
+                <!-- Observe without consuming: match and read, but leave the message
+                     for the run it is really for, or for a trigger. -->
+                <xs:attribute name="shared" type="xs:boolean"/>
+                <xs:attribute name="opcode" type="xs:string"/>
+            </xs:extension>
+        </xs:complexContent>
+    </xs:complexType>
+
+    <xs:complexType name="Process">
+        <xs:complexContent>
+            <xs:extension base="FieldContainer">
+                <xs:attribute name="id" type="xs:string"/>
+            </xs:extension>
+        </xs:complexContent>
+    </xs:complexType>
+
+    <xs:complexType name="If">
+        <xs:sequence>
+            <xs:element name="Then" type="Sequence" minOccurs="0"/>
+            <xs:element name="Else" type="Sequence" minOccurs="0"/>
+        </xs:sequence>
+        <xs:attribute name="expression" type="xs:string" use="required"/>
+        <xs:attribute name="id" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="Set">
+        <xs:attribute name="target" type="xs:string" use="required"/>
+        <xs:attribute name="value" type="xs:string" use="required"/>
+        <xs:attribute name="id" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="Wait">
+        <xs:attribute name="duration" type="xs:string" use="required"/>  <!-- ms -->
+        <xs:attribute name="id" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="StopPeriodic">
+        <xs:attribute name="message" type="xs:string" use="required"/>
+        <xs:attribute name="opcode" type="xs:string"/>
+        <xs:attribute name="id" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="Log">
+        <xs:attribute name="text" type="xs:string" use="required"/>
+        <xs:attribute name="id" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="Terminate">
+        <xs:attribute name="status" type="xs:string"/>   <!-- default PASSED -->
+        <xs:attribute name="id" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="Sequence">
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="Send" type="Send"/>
+            <xs:element name="Receive" type="Receive"/>
+            <xs:element name="Process" type="Process"/>
+            <xs:element name="If" type="If"/>
+            <xs:element name="Set" type="Set"/>
+            <xs:element name="Wait" type="Wait"/>
+            <xs:element name="StopPeriodic" type="StopPeriodic"/>
+            <xs:element name="Log" type="Log"/>
+            <xs:element name="Terminate" type="Terminate"/>
+        </xs:choice>
+    </xs:complexType>
+
+    <!-- Variables. `of=` types the ENTRIES of a dict or list; without it an entry
+         value is inferred, so value="2" is the number 2. -->
+    <xs:complexType name="Entry" mixed="false">
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="Pair" type="Entry"/>
+            <xs:element name="Item" type="Entry"/>
+        </xs:choice>
+        <xs:attribute name="key" type="xs:string"/>
+        <xs:attribute name="value" type="xs:string"/>
+        <xs:attribute name="type" type="VariableType"/>
+        <xs:attribute name="repr" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="Variable">
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="Pair" type="Entry"/>
+            <xs:element name="Item" type="Entry"/>
+        </xs:choice>
+        <xs:attribute name="name" type="xs:string" use="required"/>
+        <xs:attribute name="type" type="VariableType"/>
+        <!-- Absent value= means UNSET: reading it before it is written is an error,
+             which is what a declared-but-unassigned variable should be. -->
+        <xs:attribute name="value" type="xs:string"/>
+        <xs:attribute name="of" type="VariableType"/>
+        <!-- An enum's readable spelling. It wins over value=, because to_dict()
+             spells enums as member names. -->
+        <xs:attribute name="repr" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="VariablesDefinition">
+        <xs:sequence>
+            <xs:element name="Variable" type="Variable" minOccurs="0"
+                        maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <!-- Exactly one of message / onConnect / manual. The loader enforces the
+         "exactly one" part, which XSD cannot express across attributes. -->
+    <xs:complexType name="Trigger">
+        <xs:attribute name="message" type="xs:string"/>
+        <xs:attribute name="onConnect" type="xs:boolean"/>
+        <xs:attribute name="manual" type="xs:boolean"/>
+        <xs:attribute name="concurrency" type="Concurrency"/>
+        <xs:attribute name="limit" type="xs:int"/>
+        <xs:attribute name="peer" type="xs:string"/>
+        <xs:attribute name="opcode" type="xs:string"/>
+    </xs:complexType>
+
+    <!-- Document roots -->
+    <xs:element name="UseCase">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="Trigger" type="Trigger"/>
+                <xs:element name="VariablesDefinition" type="VariablesDefinition"
+                            minOccurs="0"/>
+                <xs:element name="Sequence" type="Sequence"/>
+            </xs:sequence>
+            <xs:attribute name="name" type="xs:string"/>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="GlobalRegistry" type="VariablesDefinition"/>
+
+</xs:schema>

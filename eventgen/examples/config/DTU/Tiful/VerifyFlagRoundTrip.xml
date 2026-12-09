@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Was `GeneralFlag.xml`. Three things changed beyond the syntax:
+
+     1. `<Set>` exists, so the two near-identical <True>/<False> blocks collapse
+        into one assignment and a shared tail. The duplication in the original was
+        forced: there was no way to assign a variable at all.
+     2. `match` is separated from `assert`. A `match` miss means "not my message,
+        keep waiting" and leaves the arrival for another run; an `assert` miss means
+        the peer violated the spec and FAILS this run. The original `<Field
+        source="Flag" value="..."/>` could not tell the two apart.
+     3. `status` is spelt `value`, which is what the ICD actually calls it. -->
+<UseCase name="Verify Flag Round Trip">
+    <Trigger manual="true"/>
+
+    <VariablesDefinition>
+        <Variable name="changedFlag"        type="enum" value="A"/>
+        <Variable name="returnedFlagStatus" type="int"/>
+        <Variable name="targetStatus"       type="int"  value="0"/>
+    </VariablesDefinition>
+
+    <Sequence>
+        <Log text="asking Tiful for flag ${local.changedFlag}"/>
+
+        <Send message="GetGeneralFlag">
+            <Payload>
+                <Flag value="local.changedFlag"/>
+            </Payload>
+        </Send>
+
+        <Receive message="GeneralFlag" timeout="3000">
+            <Flag  match="local.changedFlag"/>
+            <value set="local.returnedFlagStatus"/>
+        </Receive>
+
+        <If expression="local.returnedFlagStatus >= 1">
+            <Then><Set target="local.targetStatus" value="1"/></Then>
+            <Else><Set target="local.targetStatus" value="0"/></Else>
+        </If>
+
+        <Send message="SetGeneralFlag">
+            <Payload>
+                <Flag  value="local.changedFlag"/>
+                <value value="local.targetStatus"/>
+            </Payload>
+        </Send>
+
+        <Receive message="GeneralFlag" timeout="2000">
+            <Flag  match="local.changedFlag"/>
+            <value assert="local.targetStatus"/>
+        </Receive>
+
+        <Set target="global.lastSeen" value="local.targetStatus"/>
+        <Terminate status="PASSED"/>
+    </Sequence>
+</UseCase>

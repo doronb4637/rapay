@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GlobalRegistry>
+    <Variable name="targetFlag"   type="enum" value="ON"/>
+    <Variable name="lastSeen"     type="int"/>
+</GlobalRegistry>
