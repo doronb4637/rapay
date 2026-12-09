@@ -77,7 +77,7 @@ def load_unit(config_root: Path, unit_name: str) -> UnitConfig:
     connection = read_connection_config(root / CONNECTION_FILE)
     spec = LinkSpec(unit_name, connection, source=f"{unit_name}/{CONNECTION_FILE}")
     unit = UnitConfig(name=unit_name, root=root, connection=connection, spec=spec,
-                      globals=GlobalRegistry(load_global_registry(root / REGISTRY_FILE)))
+                      globals=load_global_registry(root / REGISTRY_FILE))
 
     errors: list[ConfigError] = []
     peer_dirs = [child for child in sorted(root.iterdir()) if child.is_dir()]

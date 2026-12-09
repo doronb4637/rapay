@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from ..errors import ConfigError
-from ..engine.state import UNSET
+from ..engine.state import UNSET, GlobalRegistry
 from . import model
 from .expr import parse_expression, parse_value, references_in
 
@@ -56,13 +56,13 @@ def load_use_case(path: Path) -> model.UseCase:
     )
 
 
-def load_global_registry(path: Path) -> dict[str, Any]:
-    """`GlobalRegistry.xml` -> the unit's initial shared variables."""
+def load_global_registry(path: Path) -> GlobalRegistry:
+    """`GlobalRegistry.xml` -> the unit's state: starting values and declared types."""
     if not path.exists():
-        return {}
-    root = _parse(path)
-    return {variable.name: materialise(variable)
-            for variable in _variables(root, path.name)}
+        return GlobalRegistry()
+    variables = list(_variables(_parse(path), path.name))
+    return GlobalRegistry({variable.name: materialise(variable) for variable in variables},
+                          {variable.name: variable.type for variable in variables})
 
 
 def _parse(path: Path) -> ET.Element:

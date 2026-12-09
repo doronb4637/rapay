@@ -26,8 +26,7 @@ import pytest
 from eventgen.core_gateway import bootstrap
 from eventgen.core_gateway.link import Link
 from eventgen.engine.runtime import LinkRuntime
-from eventgen.engine.state import GlobalRegistry
-from eventgen.errors import ConfigErrors
+from eventgen.errors import ConfigError, ConfigErrors
 from eventgen.usecase.binder import Binder
 from eventgen.usecase.loader import load_global_registry, load_use_case
 
@@ -76,7 +75,7 @@ def build(unit_name: str, config: dict, peer_name: str, manager: ConnectionManag
                                                       encoding="utf-8")
 
     link = Link(unit_name, config, manager)
-    globals_ = GlobalRegistry(load_global_registry(directory / "GlobalRegistry.xml"))
+    globals_ = load_global_registry(directory / "GlobalRegistry.xml")
     runtime = LinkRuntime(link, globals_, {peer_name: directory})
 
     binder = Binder(link.peer(peer_name), globals_.snapshot())
@@ -268,3 +267,62 @@ def test_an_unmatched_reply_times_out_and_fails_the_run_not_the_engine(pair, tmp
     assert report.status == "FAILED"
     assert "within 150ms" in report.error
     assert "matching Flag='OFF'" in report.error
+
+
+""" Hosting API -- what GSim drives a running unit through """
+@pytest.mark.slow
+def test_a_value_set_from_outside_is_what_the_unit_sends_next(pair):
+    """The slider case: no use case changes, only the state, and the reply follows."""
+    responder, driver = pair
+    heard: list = []
+    driver.on_traffic = heard.append
+
+    responder.globals.set_external("unitStatus", 9)
+    report = driver.run_manual("Ask ON")
+
+    assert report.status == "PASSED", report.timeline()
+    replies = [event for event in heard if event.direction == "received"]
+    assert [(event.name, event.payload["value"]) for event in replies] == [("GeneralFlag", 9)]
+
+
+@pytest.mark.slow
+def test_traffic_is_reported_in_both_directions(pair):
+    responder, driver = pair
+    heard: list = []
+    responder.on_traffic = heard.append
+
+    driver.run_manual("Ask ON")
+
+    assert wait_for(lambda: len(heard) == 2)
+    received, sent = heard
+    assert (received.direction, received.peer, received.name, received.op_code) == \
+        ("received", "DTU", "GetGeneralFlag", 0x0011)
+    assert (sent.direction, sent.name, sent.payload["Flag"]) == ("sent", "GeneralFlag", "ON")
+    assert received.at <= sent.at
+
+
+@pytest.mark.slow
+def test_a_manual_run_started_from_outside_reports_when_it_finishes(pair):
+    _responder, driver = pair
+    finished = threading.Event()
+    reports: list = []
+
+    def on_finished(report):
+        reports.append(report)
+        finished.set()
+
+    driver.on_run_finished = on_finished
+
+    assert driver.manual_use_cases() == ["Ask ON", "Ask INITIALIZING"]
+    assert driver.start_manual("ask on") is True       # names match case-insensitively
+    assert finished.wait(timeout=5)
+    assert (reports[0].use_case, reports[0].status) == ("Ask ON", "PASSED")
+
+
+def test_an_unknown_manual_use_case_names_the_real_ones(manager, tmp_path):
+    driver = build(
+        "DTU", config_for(DTU_UNIT, "Tiful", TIFUL_UNIT, free_port(), "client"), "Tiful",
+        manager, tmp_path, {"AskOn.xml": ask_for("ON")})
+
+    with pytest.raises(ConfigError, match="have: Ask ON"):
+        driver.start_manual("Ask OFF")

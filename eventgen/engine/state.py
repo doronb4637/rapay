@@ -6,14 +6,19 @@ mutated from several run threads at once, so it is lock-guarded. It is per UNIT
 because a physical unit has one mode, angle or fault state however many peers it
 talks to; `GlobalRegistry.xml` therefore sits beside `connection.json`.
 
+Code outside the engine (GSim's unit panel) reads it with `snapshot()`, writes it
+with `set_external()` -- the only path that type-checks, because a value typed into
+a UI is external input -- and hears every change through `on_change`.
+
 `trigger` is the message that started the run, exposed as an ordinary scope so any
 step can read it. That is what makes `<Process>` optional rather than boilerplate:
 it is needed only to ASSERT the trigger or hoist a field of it into `global`.
 """
 from __future__ import annotations
 
+import copy
 import threading
-from typing import Any
+from typing import Any, Callable
 
 from ..core_gateway.fieldpath import ABSENT, resolve_path
 from ..errors import RunError
@@ -24,12 +29,28 @@ from .arrivals import Arrival
 UNSET = object()
 
 
+#: Python types a value from outside may have, per declared variable type. `bool`
+#: is excluded from the numbers explicitly: it is an `int` subclass, and a toggle
+#: wired to a numeric variable is a caller bug, not a 1.
+_EXTERNAL_TYPES: dict[str, tuple[type, ...]] = {
+    "int": (int,), "float": (int, float), "bool": (bool,),
+    "string": (str,), "enum": (str, int),
+}
+
+
 class GlobalRegistry:
     """One unit's shared, persistent variables -- its state, across every peer."""
 
-    def __init__(self, initial: dict[str, Any] | None = None) -> None:
+    def __init__(self, initial: dict[str, Any] | None = None,
+                 types: dict[str, str] | None = None) -> None:
         self._lock = threading.RLock()
         self._values: dict[str, Any] = dict(initial or {})
+        #: Each variable's declared type from `GlobalRegistry.xml`; checks `set_external`.
+        self.types: dict[str, str] = dict(types or {})
+        #: Called with `(name, new value)` after every change, from whichever thread
+        #: made it (a run, the scheduler, or the caller of `set_external`). Outside
+        #: the lock, so it may read the registry; it must return quickly.
+        self.on_change: Callable[[str, Any], None] | None = None
 
     def get(self, name: str) -> Any:
         with self._lock:
@@ -40,6 +61,7 @@ class GlobalRegistry:
     def set(self, name: str, value: Any) -> None:
         with self._lock:
             self._values[name] = value
+        self._changed(name)
 
     def set_in(self, name: str, key: Any, value: Any) -> None:
         """`global.flagStatus[alert] = 1` -- read-modify-write under one lock."""
@@ -50,6 +72,39 @@ class GlobalRegistry:
                     f"global.{name} is {type(container).__name__}, not a dict, "
                     f"so it cannot be indexed")
             container[key] = value
+        self._changed(name)
+
+    def set_external(self, name: str, value: Any) -> None:
+        """Set a variable from outside the engine -- a slider, a dropdown, a script.
+
+        The value must already be the variable's declared type: `int`, `float` (an
+        int is accepted), `bool`, `string`, or for `enum` a member NAME (or its
+        number). Use cases see it from their next read on; a periodic send picks it
+        up on its next tick.
+
+        Raises:
+            KeyError: no variable of that name is declared in `GlobalRegistry.xml`.
+            TypeError: the value is the wrong type, or the variable is a dict or
+                list, which have no single value to set.
+        """
+        if name not in self.types:
+            raise KeyError(f"no global variable named {name!r} -- declared: "
+                           f"{', '.join(sorted(self.types)) or '(none)'}")
+        declared = self.types[name]
+        allowed = _EXTERNAL_TYPES.get(declared)
+        if allowed is None:
+            raise TypeError(f"global.{name} is a {declared}; only int, float, bool, "
+                            f"string and enum variables can be set from outside")
+        bool_for_number = isinstance(value, bool) and bool not in allowed
+        if bool_for_number or not isinstance(value, allowed):
+            raise TypeError(f"global.{name} is declared {declared}; got "
+                            f"{type(value).__name__} {value!r}")
+        self.set(name, float(value) if declared == "float" else value)
+
+    def _changed(self, name: str) -> None:
+        if self.on_change is not None:
+            # A copy, so a listener holding a dict cannot race a later `set_in`.
+            self.on_change(name, copy.deepcopy(self.get(name)))
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:

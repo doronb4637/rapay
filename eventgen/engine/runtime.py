@@ -11,6 +11,18 @@ silent queue.
 The trigger sink runs on core's shared executor thread, so it does exactly two
 things: arm the new run's inbox (synchronously, injecting the triggering arrival) and
 start a thread. Never a step.
+
+**Hosting it (GSim).** `session.load_unit` + `build_runtime` give a `LinkRuntime`;
+`start()` / `stop()` run it. While it runs, a host reads and drives it through:
+
+* `globals` -- the unit's state: `snapshot()`, `set_external(name, value)`, and
+  `globals.on_change(name, value)` for every change, whoever made it;
+* `on_traffic(TrafficEvent)` -- every message sent or received, periodic sends included;
+* `on_run_finished(RunReport)` -- every use case run, passed or not;
+* `manual_use_cases()` and `start_manual(name)` -- the use cases a person starts.
+
+Every callback runs on an engine thread (core's executor, a run's thread, the
+scheduler's) and must return quickly: hand the event to your own queue or loop.
 """
 from __future__ import annotations
 
@@ -18,12 +30,14 @@ import itertools
 import json
 import logging
 import threading
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..core_gateway.dispatch import Dispatcher
 from ..core_gateway.link import Link, Peer
 from ..core_gateway.registry import Route
+from ..core_gateway.timing import wall_time
 from ..errors import ConfigError, RunError
 from ..usecase import model
 from .arrivals import Arrival
@@ -39,6 +53,17 @@ logger = logging.getLogger("eventgen.runtime")
 MAX_ACTIVE_RUNS = 64
 
 
+@dataclass(frozen=True, slots=True)
+class TrafficEvent:
+    """One message on the wire, as a host's traffic log shows it."""
+    direction: str                  # "sent" or "received"
+    peer: str                       # the connections[] name of the other side
+    name: str                       # the IRS message class name
+    op_code: int
+    payload: dict[str, Any]         # `to_dict()`: enums as member names
+    at: float                       # wall-clock seconds, sub-millisecond resolution
+
+
 class LinkRuntime:
     """Everything one link needs to execute use cases against its peers."""
 
@@ -52,8 +77,12 @@ class LinkRuntime:
         self.payload_dirs = dict(payload_dirs or {})
         self.max_active_runs = max_active_runs
         self.results = Results()
+        #: Host callbacks; see the module docstring for the threading rule.
+        self.on_traffic: Callable[[TrafficEvent], None] | None = None
+        self.on_run_finished: Callable[[RunReport], None] | None = None
 
-        self.dispatcher = Dispatcher(link, trigger_sink=self._on_trigger)
+        self.dispatcher = Dispatcher(link, trigger_sink=self._on_trigger,
+                                     observer=self._observe_arrival)
         self.scheduler = Scheduler(self._send_now)
 
         self._by_message: dict[tuple[str, int], model.UseCase] = {}
@@ -147,12 +176,32 @@ class LinkRuntime:
         for use_case in self._by_connect.get(peer_name, ()):
             self.start_run(use_case)
 
+    def manual_use_cases(self) -> list[str]:
+        """Names of the use cases with `<Trigger manual="true"/>`, in load order --
+        the ones a person (or standalone mode) starts."""
+        return [use_case.name for use_case in self._manual.values()]
+
     def run_manual(self, name: str) -> RunReport | None:
         """Standalone mode: run one use case to completion, in the caller's thread."""
+        return self.execute(self._manual_named(name))
+
+    def start_manual(self, name: str) -> bool:
+        """Start a manual use case on its own thread and return at once.
+
+        Its outcome arrives through `on_run_finished`. Returns False when admission
+        refused it (already running under `single`, or at `MAX_ACTIVE_RUNS`).
+
+        Raises:
+            ConfigError: no manual use case has that name (case-insensitive).
+        """
+        return self.start_run(self._manual_named(name)) is not None
+
+    def _manual_named(self, name: str) -> model.UseCase:
         use_case = self._manual.get(name.lower())
         if use_case is None:
-            raise ConfigError(f"no manual use case named {name!r}")
-        return self.execute(use_case)
+            raise ConfigError(f"no manual use case named {name!r} -- have: "
+                              f"{', '.join(self.manual_use_cases()) or '(none)'}")
+        return use_case
 
     """ Admission and execution """
     def start_run(self, use_case: model.UseCase,
@@ -223,11 +272,26 @@ class LinkRuntime:
                 self._active.pop(runner.run_id, None)
         self.results.add(report)
         logger.info("%s", report.timeline())
+        if self.on_run_finished is not None:
+            self.on_run_finished(report)
         return report
 
     """ Sending """
     def _send_now(self, route: Route, message: Any) -> None:
-        self.link.unit.send_message(message, unit_name=self._peer_for(route))
+        peer = self._peer_for(route)
+        self.link.unit.send_message(message, unit_name=peer)
+        self._observe_sent(peer, route, message)
+
+    """ Traffic -- only built when a host listens """
+    def _observe_sent(self, peer: str, route: Route, message: Any) -> None:
+        if self.on_traffic is not None:
+            self.on_traffic(TrafficEvent("sent", peer, route.name, route.op_code,
+                                         message.to_dict(), wall_time()))
+
+    def _observe_arrival(self, arrival: Arrival) -> None:
+        if self.on_traffic is not None:
+            self.on_traffic(TrafficEvent("received", arrival.peer, arrival.name,
+                                         arrival.op_code, arrival.payload, wall_time()))
 
     def _peer_for(self, route: Route) -> str:
         peer = self.link.peer_by_unit_code(route.unit_code)
@@ -281,6 +345,7 @@ class _LinkSender:
 
     def send(self, route: Route, message: Any) -> None:
         self.runtime.link.unit.send_message(message, unit_name=self.peer)
+        self.runtime._observe_sent(self.peer, route, message)
 
     def start_periodic(self, route: Route, step: model.Send, scopes: Scopes) -> None:
         self.runtime.scheduler.start(route, step, scopes, self.peer)

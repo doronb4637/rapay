@@ -291,6 +291,20 @@ collapsing them is how a flaky peer takes down a simulator:
 Separating `match` from `assert` is the point. The original `<Field source="Flag" value="..."/>` could
 express only one of them, which makes a correlation miss indistinguishable from a protocol violation.
 
+### 9. Hosting: how GSim drives a running unit
+
+A host holds the `LinkRuntime` that `session.load_unit` + `build_runtime` give it. The whole surface
+is listed in `engine/runtime.py`'s module docstring: `globals` (`snapshot`, `set_external`,
+`on_change`), `on_traffic`, `on_run_finished`, `manual_use_cases`, `start_manual`. Plain callback
+attributes, one listener each, because there is one host.
+
+- **Every callback runs on an engine thread** — core's executor for arrivals, a run's thread, the
+  scheduler's — and must return quickly. The arrival observer fires only after the message has been
+  routed, so a slow or failing host can never change which run claims it.
+- **`set_external` is the only typed write.** A value from a UI is external input, so it is checked
+  against the variable's declared type; `<Set>` inside a use case was already typed by the binder.
+- `on_change` fires for every write, including a use case's `<Set>`, so a panel never goes stale.
+
 ## Conventions
 
 Same as the rest of the repo: fail loudly at the point of the mistake, comments explain the *why* only

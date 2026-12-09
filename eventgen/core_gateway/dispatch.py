@@ -58,12 +58,19 @@ class TriggerSink(Protocol):
     def __call__(self, arrival: Arrival, peer: Peer, route: Route) -> bool: ...
 
 
+#: Told about every arrival AFTER it has been routed, so a slow or failing observer
+#: can never change who handles a message. Same thread rules as the sink.
+Observer = Callable[[Arrival], None]
+
+
 class Dispatcher:
     """Owns every inbound callback on one link, and routes what arrives."""
 
-    def __init__(self, link: Link, trigger_sink: TriggerSink | None = None) -> None:
+    def __init__(self, link: Link, trigger_sink: TriggerSink | None = None,
+                 observer: Observer | None = None) -> None:
         self.link = link
         self.trigger_sink = trigger_sink
+        self.observer = observer
         self._inboxes: dict[RouteKey, list[Inbox]] = defaultdict(list)
         self._lock = threading.Lock()
         self._installed = False
@@ -103,7 +110,9 @@ class Dispatcher:
         This closure is the only place the peer's configured NAME is available."""
         def on_message(message: object) -> None:
             try:
-                self.deliver(peer, route, message)
+                arrival = self.deliver(peer, route, message)
+                if self.observer is not None:
+                    self.observer(arrival)
             except Exception:
                 # An exception here would be logged and swallowed by core anyway
                 # (`base.py:552-555`); log it where the context still exists.
