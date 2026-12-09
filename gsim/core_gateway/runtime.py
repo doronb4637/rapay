@@ -626,8 +626,8 @@ class GSimRuntime:
         """Starts the connection, (re-)installing its receive handlers first.
 
         `stop()` releases every handler, so each start registers the full set
-        again. That also restores receive callbacks core dropped when a unit
-        timed out on echo (`Connection._disconnect_unit`).
+        again. Callbacks core drops when a peer times out on echo are restored
+        sooner, when that peer reconnects (`_make_connect_callback`).
 
         Installed before `unit.start()`, matching the ordering `create()`
         always used: a reconnecting peer can have data waiting the instant
@@ -960,11 +960,13 @@ class GSimRuntime:
         one receive callback per (peer, opcode), and one connect callback per
         peer.
 
-        The connect half exists for `on_connect` behaviours. It is registered
-        here rather than by the behaviour engine because core allows exactly one
-        on-connect callback per unit (`core/connections/CLAUDE.md` 5c) -- GSim
-        owns it once and fans out to however many behaviours are watching, the
-        same arrangement the receive callbacks already use.
+        The connect half exists for `on_connect` behaviours, and to restore the
+        receive callbacks core drops when a peer times out on echo (see
+        `_make_connect_callback`). It is registered here rather than by the
+        behaviour engine because core allows exactly one on-connect callback per
+        unit (`core/connections/CLAUDE.md` 5c) -- GSim owns it once and fans out to
+        however many behaviours are watching, the same arrangement the receive
+        callbacks already use.
         """
         for unit_name in record.peers():
             record.unit.handle_on_connect(
@@ -985,6 +987,13 @@ class GSimRuntime:
             # Runs on a core executor thread. Must not raise: core logs and
             # swallows, but a failed handshake with no explanation is worse.
             try:
+                # An echo timeout makes core forget this peer's receive callbacks
+                # (`RouteTable.drop_unit`) but keep this one, so the peer that
+                # comes back would otherwise be received into nothing.
+                restored = self._install_peer_receive_handlers(record, unit_name, restoring=True)
+                if restored:
+                    logger.info("%s: %s reconnected; restored %d receive callbacks core "
+                                "dropped when it timed out on echo", record.name, unit_name, restored)
                 self.behaviours.on_unit_connected(record.name, unit_name)
             except Exception:   # noqa: BLE001
                 logger.exception("on-connect behaviours for %s/%s raised",
@@ -1003,9 +1012,22 @@ class GSimRuntime:
         invoked as `callback(message)` with no route context, and it is exactly
         the sender's *configured* name the Received log must display.
         """
-        for unit_name, peer_code in record.peers().items():
-            for summary in record.incoming(unit_name):
-                op_code = summary["op_code"]
+        for unit_name in record.peers():
+            self._install_peer_receive_handlers(record, unit_name)
+
+    def _install_peer_receive_handlers(self, record: ConnectionRecord, unit_name: str,
+                                       restoring: bool = False) -> int:
+        """Register one peer's receive callbacks; returns how many were registered.
+
+        `restoring` (on reconnect) skips a route that still has its callback: core
+        drops them only on an echo timeout, and replacing a live one would open a
+        gap in which an arriving message has no owner and is silently dropped.
+        """
+        peer_code = record.peers()[unit_name]
+        registered = 0
+        for summary in record.incoming(unit_name):
+            op_code = summary["op_code"]
+            try:
                 record.unit.handle_on_receive(
                     op_code,
                     self._make_receive_callback(
@@ -1014,6 +1036,13 @@ class GSimRuntime:
                     ),
                     unit_name=unit_name,
                 )
+            except RuntimeError:
+                # Core's "route already has an on-receive callback".
+                if not restoring:
+                    raise
+                continue
+            registered += 1
+        return registered
 
     def _make_receive_callback(self, record: ConnectionRecord, unit_name: str, peer_code: int,
                                op_code: int | str, message_name: str,

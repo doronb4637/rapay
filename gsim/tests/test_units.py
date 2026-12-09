@@ -204,3 +204,45 @@ def test_save_and_load_round_trips_the_folder(gsim, units):
 
     assert loaded.status_code == 201, loaded.text
     assert loaded.json()["unit_dir"] == str(units / "Tiful")
+
+
+@pytest.mark.slow
+def test_a_manual_connection_still_receives_after_an_echo_timeout(gsim, units):
+    """Core drops a peer's receive callbacks on an echo timeout and keeps only its
+    on-connect callback, which is where GSim restores them."""
+    client, runtime, _events = gsim
+    # The reconnect is over in milliseconds, so wait on the restore itself, and send
+    # straight after it: the next echo timeout is a second away.
+    restored = threading.Event()
+    install = runtime._install_peer_receive_handlers
+
+    def spy(record, unit_name, restoring=False):
+        count = install(record, unit_name, restoring)
+        if restoring and count:
+            restored.set()
+        return count
+
+    runtime._install_peer_receive_handlers = spy
+    port = json.loads((units / "DTU" / "connection.json").read_text())["connections"]["Tiful"]["port"]
+    # The DTU folder does not echo, so this Tiful drops it every second and it reconnects.
+    config = {"protocol": "tcp", "side": "server", "ip": "0.0.0.0", "local_ip": "127.0.0.1",
+              "unitCode": 1, "connections": {"DTU": {
+                  "port": port, "unitCode": 2, "Structures": ["core/IRS/Structures/Tiful/tiful_to_dtu.py"],
+                  "echo_opcode": 6, "EchoInterval": 0.2, "EchoTimeout": 1}}}
+    assert client.post("/api/connections/import",
+                       json={"name": "Tiful", "config": config}).status_code == 201
+    dtu = json.loads((units / "DTU" / "connection.json").read_text())
+    dtu["connections"]["Tiful"].pop("echo_opcode", None)
+    dtu["connections"]["Tiful"].pop("EchoInterval", None)
+    dtu["connections"]["Tiful"].pop("EchoTimeout", None)
+    (units / "DTU" / "connection.json").write_text(json.dumps(dtu), encoding="utf-8")
+    assert client.post("/api/connections/unit",
+                       json={"name": "DTU", "unit_dir": str(units / "DTU")}).status_code == 201
+
+    assert restored.wait(timeout=5)
+    assert wait_for(lambda: "Tiful" in runtime.get("DTU").unit.active_units)
+
+    runtime.send("DTU", "Tiful", 0x11, {})
+
+    assert wait_for(lambda: any(e["connection_name"] == "Tiful" and e["message_name"] == "GetGeneralFlag"
+                                for e in runtime.all_logs("received")))

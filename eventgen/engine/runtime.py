@@ -155,12 +155,16 @@ class LinkRuntime:
         self.link.close(timeout=timeout)
         self.dispatcher.uninstall()
         if self._connect_installed:
-            for peer_name in self._by_connect:
+            for peer_name in self.link.peers:
                 self.link.unit.stop_on_connect(peer_name)
             self._connect_installed = False
 
     def _install_connect_handlers(self) -> None:
         """Core allows one on-connect callback per unit, so this owns it and fans out.
+
+        Installed for EVERY peer, not only those with `onConnect` use cases: an echo
+        timeout makes core drop the peer's receive callbacks but keep this one, and
+        `_on_connect` is where they are restored.
 
         It does NOT fire retroactively (`connections/CLAUDE.md` 5c), so a peer already
         live at arm time is fired here -- without that, arming a handshake on a running
@@ -171,7 +175,7 @@ class LinkRuntime:
             return
         self._connect_installed = True
         already_live = self.link.active_peers
-        for peer_name in self._by_connect:
+        for peer_name in self.link.peers:
             self.link.unit.handle_on_connect(
                 self._on_connect, unit_name=peer_name)
             if peer_name in already_live:
@@ -188,6 +192,7 @@ class LinkRuntime:
         return self.start_run(use_case, trigger=arrival) is not None
 
     def _on_connect(self, peer_name: str) -> None:
+        self.dispatcher.restore(peer_name)
         for use_case in self._by_connect.get(peer_name, ()):
             self.start_run(use_case)
 

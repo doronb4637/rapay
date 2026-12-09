@@ -255,6 +255,12 @@ and fans out. It **does not fire retroactively** (`connections/CLAUDE.md` §5c),
 `active_units` at arm time is fired explicitly — without that, arming a handshake on a running link
 does nothing until the peer happens to reconnect, which reads as the feature being broken on first use.
 
+An **echo timeout** makes core forget that peer's receive callbacks (`RouteTable.drop_unit`) while
+keeping its on-connect callback, so the runtime registers one on-connect callback for **every** peer
+and `Dispatcher.restore` re-registers the dropped routes there. Routes still registered are skipped:
+replacing a live callback would open a gap in which an arriving message has no owner. Without this, a
+peer back from an echo timeout reads as connected while everything it sends is silently dropped.
+
 ### 6a. DDS is refused at load, and no port is abstracted for it yet
 
 `LinkSpec._reject_unsupported_protocol` raises on `protocol: "dds"` with the reason. Without it, DDS

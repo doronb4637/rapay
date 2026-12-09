@@ -104,6 +104,31 @@ class Dispatcher:
                     self.link.unit_name, installed, len(self.link.peers))
         return installed
 
+    def restore(self, peer_name: str) -> int:
+        """Re-register the callbacks core dropped for one peer; returns how many.
+
+        An echo timeout makes core forget a peer's receive callbacks
+        (`RouteTable.drop_unit`) while keeping its on-connect callback, so the
+        runtime calls this when the peer comes back. A route whose callback is still
+        registered is left alone: replacing it would open a gap in which an arriving
+        message has no owner and core drops it without a word.
+        """
+        if not self._installed:
+            return 0
+        peer = self.link.peers[peer_name]
+        restored = 0
+        for route in peer.messages.receive.routes():
+            try:
+                self.link.unit.handle_on_receive(
+                    route.op_code, self._callback_for(peer, route), unit_name=peer.name)
+            except RuntimeError:
+                continue            # core's "route already has an on-receive callback"
+            restored += 1
+        if restored:
+            logger.info("%s: %s reconnected; restored %d receive callbacks core dropped "
+                        "when it timed out on echo", self.link.unit_name, peer_name, restored)
+        return restored
+
     def uninstall(self) -> None:
         """Release every callback `install` registered, so a later `install` (a
         restart) is not refused as a duplicate. Core's `close()` keeps them."""

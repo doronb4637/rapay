@@ -355,3 +355,42 @@ def test_traffic_names_the_sending_unit_and_the_layout(pair):
     assert (sent.unit_code, received.unit_code) == (DTU_UNIT, TIFUL_UNIT)
     assert sent.namespace == received.namespace
     assert sent.namespace.endswith("tiful_to_dtu")
+
+
+@pytest.mark.slow
+def test_a_peer_back_from_an_echo_timeout_is_still_answered(manager, tmp_path):
+    """Core drops a peer's receive callbacks when it times out on echo, and keeps only
+    its on-connect callback; the runtime must restore them there, or every message
+    from the reconnected peer is dropped without a word."""
+    port = free_port()
+    server = config_for(TIFUL_UNIT, "DTU", DTU_UNIT, port, "server")
+    # Only the server expects echoes, so the client times out on every interval.
+    server["connections"]["DTU"].update({"echo_opcode": 6, "EchoInterval": 0.2, "EchoTimeout": 1})
+    responder = build("Tiful", server, "DTU", manager, tmp_path / "Tiful" / "DTU",
+                      {"AnswerFlag.xml": ANSWER_FLAG}, registry_xml=REGISTRY)
+    driver = build("DTU", config_for(DTU_UNIT, "Tiful", TIFUL_UNIT, port, "client"), "Tiful",
+                   manager, tmp_path / "DTU" / "Tiful", {"AskOn.xml": ask_for("ON")})
+    # The reconnect is over in milliseconds, so wait on the restore itself, and ask
+    # straight after it: the next echo timeout is a second away.
+    restored = threading.Event()
+    restore = responder.dispatcher.restore
+
+    def spy(peer_name: str) -> int:
+        count = restore(peer_name)
+        if count:
+            restored.set()
+        return count
+
+    responder.dispatcher.restore = spy
+    responder.start()
+    driver.start(retry=True)        # retry is what dials back in after the server drops it
+    try:
+        assert restored.wait(timeout=5)
+        assert wait_for(lambda: "Tiful" in driver.link.active_peers)
+
+        report = driver.run_manual("Ask ON")
+
+        assert report.status == "PASSED", report.timeline()
+    finally:
+        driver.stop()
+        responder.stop()

@@ -9,7 +9,10 @@
     "DTU": {
       "port": 2000,
       "unitCode": 2,
-      "Structures": ["core/IRS/Structures/Tiful/tiful_to_dtu.py"]
+      "Structures": ["core/IRS/Structures/Tiful/tiful_to_dtu.py"],
+      "echo_opcode": 6,
+      "EchoInterval": 1,
+      "EchoTimeout": 5
     }
   }
 }
