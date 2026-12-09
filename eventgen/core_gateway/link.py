@@ -159,10 +159,12 @@ class Link(LinkSpec):
     """A `LinkSpec` with a live connection behind it."""
 
     def __init__(self, unit_name: str, config_data: dict[str, Any],
-                 manager: ConnectionManager, source: str | None = None) -> None:
+                 manager: ConnectionManager, source: str | None = None,
+                 connection_name: str | None = None) -> None:
         super().__init__(unit_name, config_data, source)
-        # `create` builds the Connection but opens nothing -- `start()` binds.
-        self.unit: Unit = manager.create(unit_name, config_data)
+        # `create` builds the Connection but opens nothing -- `start()` binds. A host
+        # passes its own `connection_name`: the manager refuses a name it has seen.
+        self.unit: Unit = manager.create(connection_name or unit_name, config_data)
 
     def start(self, retry: bool = False) -> None:
         self.unit.start(retry=retry)

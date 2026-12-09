@@ -326,8 +326,9 @@ function ComposeForm({
                   {busy ? 'Sending…' : 'Send'}
                 </Button>
                 {/* Beside Send: sending automatically is a variation on
-                    sending, and it carries the payload in this form. */}
-                <Button
+                    sending, and it carries the payload in this form. Absent on a
+                    unit folder, whose use cases are its behaviour. */}
+                {onBehaviour && <Button
                   icon={Repeat}
                   disabled={!unitName || invalid > 0}
                   onClick={() => onBehaviour?.({ opCode, payload, messageName: schema.name })}
@@ -339,7 +340,7 @@ function ComposeForm({
                       {behaviour.interval}s
                     </span>
                   )}
-                </Button>
+                </Button>}
                 {flash && (
                   <span className="ml-1 text-body font-medium text-emerald-400">Sent ✓</span>
                 )}

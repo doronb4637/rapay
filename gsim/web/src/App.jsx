@@ -26,6 +26,8 @@ import Inspector from './components/Inspector';
 import LinkOverview from './components/LinkOverview';
 import Console from './components/Console';
 import ConnectionModal from './components/ConnectionModal';
+import UnitModal from './components/UnitModal';
+import UnitPanel from './components/UnitPanel';
 import BehaviourModal from './components/BehaviourModal';
 import ConfirmDialog from './components/ConfirmDialog';
 import BehavioursPanel from './components/BehavioursPanel';
@@ -112,6 +114,15 @@ export default function App() {
   }, []);
   const [selection, setSelection] = useState(null);   // Inspector mode
   const [modal, setModal] = useState(null);           // null | {} | connection
+  const [unitModal, setUnitModal] = useState(null);   // the same, for a unit folder
+  // `unit.*` events go straight to the open UnitPanel rather than through App
+  // state; a reconnect bumps `unitRefresh` so it re-reads what it missed.
+  const unitListeners = useRef(new Set());
+  const [unitRefresh, setUnitRefresh] = useState(0);
+  const subscribeUnit = useCallback((listener) => {
+    unitListeners.current.add(listener);
+    return () => unitListeners.current.delete(listener);
+  }, []);
   // The connection awaiting a delete confirmation, or null.
   const [pendingDelete, setPendingDelete] = useState(null);
   const [online, setOnline] = useState(false);
@@ -256,6 +267,11 @@ export default function App() {
           // happened while the socket was down was missed -- re-sync it.
           discardPendingLogs();
           refillLogs();
+          setUnitRefresh((count) => count + 1);
+          return;
+        }
+        if (event.type === 'unit.state' || event.type === 'unit.run') {
+          unitListeners.current.forEach((listener) => listener(event));
           return;
         }
         // The server sends the whole list on any change, so this is a replace,
@@ -545,7 +561,8 @@ export default function App() {
             selectedName={selectedName}
             onSelect={setSelectedName}
             onCreate={() => setModal({})}
-            onEdit={(connection) => setModal(connection)}
+            onCreateUnit={() => setUnitModal({})}
+            onEdit={(connection) => (connection.unit_dir ? setUnitModal(connection) : setModal(connection))}
             onDelete={setPendingDelete}
             onToggle={(connection) =>
               guard(async () => {
@@ -610,7 +627,7 @@ export default function App() {
             draftKey={`${selectedName}:${destination}:${selection?.opCode}`}
             drafts={composeDrafts.current}
             behaviour={composeBehaviour}
-            onBehaviour={({ opCode, payload, messageName }) =>
+            onBehaviour={selected?.unit_dir ? undefined : ({ opCode, payload, messageName }) =>
               setBehaviourDraft({
                 connectionName: selectedName,
                 unitName: destination,
@@ -625,6 +642,14 @@ export default function App() {
                 it returns after every clear. Passed in rather than fetched
                 inside the Inspector because everything it draws is state App
                 already holds. */}
+            {selected?.unit_dir && (
+              <UnitPanel
+                connectionName={selected.name}
+                subscribe={subscribeUnit}
+                refreshKey={`${unitRefresh}:${selected.unit_dir}:${selected.running}`}
+                onError={notify}
+              />
+            )}
             <LinkOverview
               connection={selected}
               sent={sent}
@@ -703,6 +728,26 @@ export default function App() {
             }
           }}
           onClose={() => setModal(null)}
+        />
+      )}
+
+      {unitModal && (
+        <UnitModal
+          initial={unitModal.name ? unitModal : null}
+          onSubmit={async (body) => {
+            const wasSelected = unitModal.name && unitModal.name === selectedName;
+            const record = unitModal.name
+              ? await api.updateUnit(unitModal.name, body)
+              : await api.createUnit(body);
+            await refresh();
+            if (!unitModal.name || (wasSelected && record.name !== unitModal.name)) {
+              setSelectedName(record.name);
+            }
+            if (record?.start_error) {
+              notify(`"${record.name}" loaded but not started: ${record.start_error}`, 'warning');
+            }
+          }}
+          onClose={() => setUnitModal(null)}
         />
       )}
 

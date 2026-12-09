@@ -161,10 +161,16 @@ def _resolve_enums(registry: GlobalRegistry, spec: LinkSpec) -> list[ConfigError
     return errors
 
 
-def build_runtime(unit: UnitConfig, manager) -> LinkRuntime:
-    """A live runtime for an already-validated unit. Opens no socket until start()."""
+def build_runtime(unit: UnitConfig, manager, connection_name: str | None = None) -> LinkRuntime:
+    """A live runtime for an already-validated unit. Opens no socket until start().
+
+    `connection_name` is the key the connection is registered under in `manager`
+    (default: the unit's name). A host that loads one unit more than once -- GSim
+    reloading a unit folder -- passes a fresh one each time, because a
+    `ConnectionManager` refuses any name it has ever seen.
+    """
     link = Link(unit.name, unit.connection, manager,
-                source=f"{unit.name}/{CONNECTION_FILE}")
+                source=f"{unit.name}/{CONNECTION_FILE}", connection_name=connection_name)
     runtime = LinkRuntime(link, unit.globals, unit.payload_dirs)
 
     errors: list[ConfigError] = []

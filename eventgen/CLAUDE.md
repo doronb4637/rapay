@@ -36,8 +36,13 @@ grep -rn "^from core\|^import core\|^from IRS\|^import IRS" eventgen --include=*
 git status --porcelain core   # must print nothing
 ```
 
-`eventgen` must also never import `gsim`, and `gsim` must never import `eventgen` — they are siblings,
-not layers. Two files are deliberately duplicated from gsim rather than shared; see "The two copies".
+`eventgen` must never import `gsim`. The arrow points the other way: GSim hosts Event Gen in-process
+(`gsim/core_gateway/units.py`) and imports it, so anything here that GSim uses is a public surface
+(see section 9). One file is still duplicated from gsim; see "The two copies".
+
+```bash
+grep -rn "^from gsim\|^import gsim" eventgen --include=*.py   # must print nothing
+```
 
 ## Commands
 
@@ -77,7 +82,7 @@ eventgen/
     schema.py              message class -> the legal field paths
     payloads.py            a <Payload> -> a built IRS message
     fieldpath.py           path resolve/assign, operator table, the enum rule  [copy of gsim's]
-    timing.py              sleep_until / high_resolution_clock / wall_time     [copy of gsim's]
+    timing.py              sleep_until / high_resolution_clock / wall_time     [GSim imports this one]
     link.py                LinkSpec (parsed, no sockets) and Link (live)
     dispatch.py            the ONE handle_on_receive per (peer, opcode)
 
@@ -311,6 +316,13 @@ attributes, one listener each, because there is one host.
   check the starting value, `<Set>` literals (binder) and `set_external`, and are the dropdown's
   options. Values are member NAMES throughout, because that is how `to_dict()` spells an enum.
 - `UnitConfig.panel` is `Panel.xml` checked against the registry, or `panel.default_panel`.
+- **A host stops and starts a unit more than once.** `LinkRuntime.stop()` releases the dispatcher's
+  receive callbacks and the on-connect callbacks (core's `close()` keeps them), so the next `start()`
+  can register them again instead of being refused as a duplicate.
+- `build_runtime(unit, manager, connection_name)`: a host loading one folder twice (a reload) passes a
+  fresh `connection_name`, because a `ConnectionManager` refuses any name it has seen.
+- A `TrafficEvent` carries the sending unit's code and the structures module the message class is
+  defined in (`Route.defined_in`), which is what GSim's console and Inspector key a schema on.
 
 ## Conventions
 
@@ -333,11 +345,14 @@ Two additions specific to this package:
 
 ### The two copies
 
-`core_gateway/fieldpath.py` and `core_gateway/timing.py` are duplicated from `gsim/core_gateway/`
-because eventgen may not import gsim. **A change to one is a change to both.** Note that
-`timing.high_resolution_clock` holds two *process-wide* knobs behind a refcount, so two copies in one
-process would fight; that is fine while eventgen and gsim are separate processes, and it is why moving
-both files into `core/tools/` is the right long-term fix — a `core` change, so it needs asking first.
+`core_gateway/fieldpath.py` is duplicated from `gsim/core_gateway/` because eventgen may not import
+gsim. **A change to one is a change to both.** It holds no state, so two copies in one process are
+harmless.
+
+`core_gateway/timing.py` is no longer a copy: GSim imports it from here. `high_resolution_clock` holds
+two *process-wide* knobs behind a refcount, and with GSim hosting Event Gen in one process two copies
+would each restore the switch interval the other still needs. Moving it (and `fieldpath.py`) into
+`core/tools/` remains the cleaner home — a `core` change, so it needs asking first.
 
 ### Things worth knowing before changing the engine
 

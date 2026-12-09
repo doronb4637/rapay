@@ -7,7 +7,7 @@
   "unitCode": 1,
   "connections": {
     "DTU": {
-      "port": 15200,
+      "port": 2000,
       "unitCode": 2,
       "Structures": ["core/IRS/Structures/Tiful/tiful_to_dtu.py"]
     }

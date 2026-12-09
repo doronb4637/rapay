@@ -233,6 +233,15 @@ The default panel uses `Dropdown`, `Toggle`, `Number`, `Text`, and `Readout` for
 `validate` checks that every `var` is declared in `GlobalRegistry.xml` and that its control fits
 its type. The panel is only for people: the same use cases run headless in CI without it.
 
+### Running a unit in GSim
+
+In GSim, the folder button in the Connections panel adds a unit folder (the one holding
+`connection.json`). GSim then runs it exactly as `python -m eventgen run` would: its traffic appears
+in the console, its panel and its manual use cases (as buttons, with each run's step timeline) appear
+above the link overview, and Compose still sends any message by hand. GSim behaviours are off on it,
+because its use cases are its behaviour. After editing its XML, Edit → **Save and reload**; a folder
+that no longer loads is refused with every fault listed, and the running unit is left alone.
+
 ## When something goes wrong
 
 `validate` reports every fault in one pass, naming the file, the step, and what would have been valid:

@@ -60,7 +60,7 @@ class TriggerSink(Protocol):
 
 #: Told about every arrival AFTER it has been routed, so a slow or failing observer
 #: can never change who handles a message. Same thread rules as the sink.
-Observer = Callable[[Arrival], None]
+Observer = Callable[[Arrival, Route], None]
 
 
 class Dispatcher:
@@ -81,7 +81,7 @@ class Dispatcher:
         self.triggered = 0
         self.unhandled = 0
 
-    """ Installation -- before unit.start(), and exactly once """
+    """ Installation -- before unit.start(), once per start """
     def install(self) -> int:
         """Register one callback per route the peer may send. Returns how many.
 
@@ -104,6 +104,16 @@ class Dispatcher:
                     self.link.unit_name, installed, len(self.link.peers))
         return installed
 
+    def uninstall(self) -> None:
+        """Release every callback `install` registered, so a later `install` (a
+        restart) is not refused as a duplicate. Core's `close()` keeps them."""
+        if not self._installed:
+            return
+        for peer in self.link.peers.values():
+            for route in peer.messages.receive.routes():
+                self.link.unit.stop_on_receive(route.op_code, peer.name)
+        self._installed = False
+
     def _callback_for(self, peer: Peer, route: Route) -> Callable[[object], None]:
         """Core's callback signature is `callback(message)` with no route context
         (`_routes.py:32`), so the peer and opcode are closed over per registration.
@@ -112,7 +122,7 @@ class Dispatcher:
             try:
                 arrival = self.deliver(peer, route, message)
                 if self.observer is not None:
-                    self.observer(arrival)
+                    self.observer(arrival, route)
             except Exception:
                 # An exception here would be logged and swallowed by core anyway
                 # (`base.py:552-555`); log it where the context still exists.

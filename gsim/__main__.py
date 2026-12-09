@@ -92,6 +92,19 @@ class Api:
         )
         return result[0] if result else None
 
+    def browse_unit_folder(self, start: str | None = None) -> str | None:
+        """Native folder dialog for a unit folder (the one holding connection.json),
+        opening at `start` (the folder already in the field) or `CONFIGS_DIR`."""
+        import webview
+
+        result = webview.windows[0].create_file_dialog(
+            webview.FileDialog.FOLDER,
+            directory=_start_dir(Path(start) if start else CONFIGS_DIR),
+        )
+        if not result:
+            return None
+        return result[0] if isinstance(result, (list, tuple)) else result
+
     def save_config_file(self, contents: str) -> str | bool:
         """Native "save file" dialog for the Save button -- writes `contents`
         (a JSON string the caller has already formatted) to the chosen path.

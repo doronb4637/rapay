@@ -56,7 +56,7 @@ from typing import Any, Callable
 from .delay import get_delay_queue
 from .fieldpath import ABSENT, Condition, assign_path, build_condition, resolve_path
 from .routekey import route_label
-from .timing import TIMER_TICK_SECONDS, high_resolution_clock, sleep_until, wall_time
+from eventgen.core_gateway.timing import TIMER_TICK_SECONDS, high_resolution_clock, sleep_until, wall_time
 
 logger = logging.getLogger("gsim.behaviours")
 

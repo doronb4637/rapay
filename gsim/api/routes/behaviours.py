@@ -65,6 +65,12 @@ def set_behaviour(connection_name: str, request: BehaviourRequest) -> dict[str, 
         record = runtime.get(connection_name)
     except KeyError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    if record.host is not None:
+        # Its use cases own every receive route and its one on-connect callback.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail=f"{connection_name!r} is a unit folder: its use cases are its "
+                   f"behaviour, so GSim behaviours are off on it")
 
     # A route key's type follows the protocol (opcode int, DDS topic str), so a
     # JSON body that spelled it the other way is put right before anything

@@ -9,8 +9,9 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - UI dev server with hot reload (proxies `/api` and `/ws` to :8765, see `gsim/web/vite.config.js`): `cd gsim/web && npm install && npm run dev`.
 - Production UI bundle (served at `/` from `gsim/web/ui_dist` when present): `cd gsim/web && npm run build`.
 - Windows installer (UI -> PyInstaller onedir -> `dist/GSim-<version>-x64.msi`): `powershell -ExecutionPolicy Bypass -File scripts/build_installer.ps1`. Uses `.venv3.10`.
-- `core`'s test suite must stay green: `.venv/Scripts/python.exe -m pytest` from the repo root.
+- `core`'s test suite must stay green: `.venv/Scripts/python.exe -m pytest` from the repo root. GSim's own tests are `gsim/tests` (unit-folder hosting, through the API).
 - Isolation check, must print nothing: `grep -rn "^from core\|^import core" gsim --include=*.py | grep -v core_gateway`.
+- Event Gen import check, must print only `core_gateway` lines: `grep -rn "^from eventgen\|^import eventgen" gsim --include=*.py`.
 - Core-untouched check: `git status --porcelain core` shows only the authorised changes below; ask before anything new.
 
 ## Architecture & Tech Stack
@@ -19,6 +20,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - No edits, monkey-patches or reaching into private attributes (e.g. `ConnectionManager._connections`). If `core` genuinely needs a change, ask the user first.
 - Six authorised exceptions so far, none a precedent: per-link namespaced IRS layouts; the global-registry removal (`@Definition`, per-connection `Interface`, `Connection.interface_for`); `core/IRS/_alias.py`; `fill()` and codec fixes (`core/IRS/{core,fields,bitfields}.py`, `core/tests/test_irs_fill.py`); `tools.general` loading a structures path from the path given; the ~1000-byte `SensorReport` example topic (`core/DDS/idl_types/Example/example_topics.py`, `example_interface.py`, `core/tests/test_dds.py`).
 - All `core` imports live in `gsim/core_gateway/`. `gsim/api/` and `gsim/web/` call only its public functions (`get_runtime()`, `list_messages()`, `message_schema()`, `build_payload()`, ...).
+- GSim may import `eventgen` (it hosts it in-process), only from `core_gateway/`; `eventgen` never imports `gsim`. `core_gateway/units.py` is the one module that drives it, plus `eventgen.core_gateway.timing`, which GSim shares so one process holds one copy of its process-wide clock knobs.
 - `core_gateway/bootstrap.py` is imported first and puts the repo root (not `core/`) on `sys.path`. `CORE_ROOT` is only a filesystem path for `CONFIGS_DIR`.
 - `gsim/api/models.py` is where GSim may be stricter than `core` (Pydantic contract). It is not a licence to parse `core` internals.
 
@@ -68,6 +70,14 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - Native dialogs exist only under PyWebView; `--server` mode uses `api/routes/files.py` plus `FilePickerModal.jsx`. Both open at `paths.structures_start_dir()` / `CONFIGS_DIR`, and a structures file may live anywhere.
 - Filters and behaviours are not written to the session file.
 
+### Unit folders (Event Gen)
+- A connection whose config is `{"unit_dir": path}` is a unit folder: `units.UnitHost` loads it with `eventgen.session.load_unit` + `build_runtime`, and the core connection it builds is `record.unit`, so Messages, Compose, the console and the state watcher treat it like any other. `record.host` marks it.
+- Event Gen owns every receive route and the on-connect callback, so GSim installs no handlers on it (`start()` skips `_install_handlers`). `record.open_transport()` / `close_transport()` go through the `LinkRuntime`, which installs and releases its handlers around the transport.
+- Its traffic reaches `_log` through `LinkRuntime.on_traffic`, so received filters apply. State writes and finished runs publish `unit.state` / `unit.run`; the UI never polls them. A run's `finished_at` is GSim's `wall_time()` (Event Gen's instants are `perf_counter`).
+- GSim behaviours are refused on it (409): its use cases are its behaviour, and core allows one on-connect callback per unit.
+- Edit is a reload. `replace()` loads the new folder before tearing anything down, so XML that no longer loads leaves the running unit alone. Save/Load writes `{"unit_dir": ...}` and Load re-creates it through the same `runtime.create()`.
+- API: `POST /api/connections/unit`, `PUT /api/connections/{name}/unit`, and `api/routes/units.py` (`GET /api/units/{name}`, `PUT .../state/{var}`, `POST .../runs/{use_case}`). UI: `UnitModal.jsx`, `UnitPanel.jsx` (drawn above `LinkOverview` for a unit folder).
+
 ### Behaviours
 - A behaviour is `trigger` (`immediate`, `on_connect`, `on_received`) x `mode` (`once`, `periodic`). All fire through `GSimRuntime.sender()`, the same path as the Send button. `kind="periodic"` is the legacy spelling of immediate+periodic.
 - Do not use core's `Connection.periodic_sending`: it bypasses `runtime._log` (silent Sent pane), encodes once, and is no faster (Windows timer tick).
@@ -75,7 +85,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - Active means `enabled AND connection running`, decided only in `BehaviourEngine._sync`. For reactive rules, active means armed and listening.
 - A failing tick never kills the schedule. Publish error state only on change, never per tick.
 - `runtime.stop()` pauses behaviours before closing the transport. Workers re-seed `actual_hz` themselves; a stopped worker must not touch counters.
-- Sub-15 ms timing: pace against absolute deadlines (overruns skip and realign, counted in `missed_ticks`), sleep via `core_gateway/timing.py` only, and timestamp with `timing.wall_time()`, never `time.time()`.
+- Sub-15 ms timing: pace against absolute deadlines (overruns skip and realign, counted in `missed_ticks`), sleep via `eventgen.core_gateway.timing` only, and timestamp with `timing.wall_time()`, never `time.time()`.
 - `runtime.sender()` builds the message once per worker; `payload_version` invalidates the cached `PreparedSend`.
 - `on_received` hooks the existing per-route receive callback; `on_connect` hooks `unit.handle_on_connect` and also fires for an already-connected peer (via `is_unit_connected`), since core does not fire retroactively.
 - Conditions: one `Condition` type in `fieldpath.py` shared by filters and behaviours. Delays: one daemon heap thread in `delay.py`, never a `Timer` per firing.
@@ -116,7 +126,8 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - Gateway boundary: `gsim/core_gateway/bootstrap.py`, `gsim/core_gateway/runtime.py`.
 - Schema and payload logic: `gsim/core_gateway/schema.py`, `gsim/core_gateway/payloads.py`; client mirrors `gsim/web/src/lib/schema.js`, `gsim/web/src/lib/fieldTargets.js`.
 - API contract: `gsim/api/models.py`, `gsim/api/routes/`, `gsim/api/app.py`.
-- Behaviours and timing: `gsim/core_gateway/behaviours.py`, `gsim/core_gateway/timing.py`, `gsim/core_gateway/delay.py`.
+- Behaviours and timing: `gsim/core_gateway/behaviours.py`, `eventgen/core_gateway/timing.py`, `gsim/core_gateway/delay.py`.
+- Unit folders: `gsim/core_gateway/units.py`, `gsim/api/routes/units.py`, `gsim/tests/test_units.py`.
 - Filters: `gsim/core_gateway/filters.py`, `gsim/docs/FILTERS.md`.
 - UI primitives and form renderer: `gsim/web/src/components/ui.jsx`, `gsim/web/src/components/FieldRenderer.jsx`.
 - Packaging: `GSim.spec`, `gsim/paths.py`, `installer/GSim.wxs`, `scripts/build_installer.ps1`.

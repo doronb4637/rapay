@@ -15,7 +15,7 @@ Repo-root umbrella over `core/IRS`, `core/DDS`, `core/connections`+`core/tools`,
 
 ## Architecture & Tech Stack
 
-- Dependency graph, one direction only: `IRS` and `DDS` are standalone -> `core` (IRS + DDS + connections + tools + `core/annotations.py`) -> `gsim`.
+- Dependency graph, one direction only: `IRS` and `DDS` are standalone -> `core` (IRS + DDS + connections + tools + `core/annotations.py`) -> `eventgen` -> `gsim`. GSim hosts Event Gen in-process; `eventgen` never imports `gsim`.
 - `core/IRS`: binary parsing/serialization engine. Imports only itself and third-party packages (`beartype`). Its own type vocabulary is `core/IRS/annotations.py`.
 - `core/DDS`: topic-based counterpart; no type registry and no engine. Holds type modules, the `DdsUnit` Interface vocabulary and QoS/security data. The Interface is a routing contract, not a type registry.
 - `core/DDS/__init__.py` and `interface.py` must not import `rti`, so `core.DDS` stays importable without Connext. `core.connections.dds_config` loads an Interface; the arrow points from `connections` into `DDS`, never back.

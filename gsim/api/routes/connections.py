@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 
-from gsim.api.models import ConnectionCreate, ConnectionImport, ConnectionUpdate
+from gsim.api.models import ConnectionCreate, ConnectionImport, ConnectionUpdate, UnitConnectionCreate
 from gsim.core_gateway import get_runtime
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
@@ -59,6 +59,13 @@ def import_connection(request: ConnectionImport) -> dict[str, Any]:
     contract entirely -- `config` is already core-shaped). The frontend calls
     this once per saved connection when the user picks a file to Load."""
     return _create_or_raise(request.name, request.config, request.autostart)
+
+
+@router.post("/unit", status_code=status.HTTP_201_CREATED)
+def create_unit_connection(request: UnitConnectionCreate) -> dict[str, Any]:
+    """Create a connection from a unit folder; Event Gen runs it (`units.py`).
+    A folder that does not load is a 400 listing every fault in it."""
+    return _create_or_raise(request.name, request.to_core_config(), request.autostart)
 
 
 def _create_or_raise(name: str, config: dict[str, Any], autostart: bool) -> dict[str, Any]:
@@ -117,6 +124,23 @@ def update_connection(connection_name: str, request: ConnectionUpdate) -> dict[s
     except ImportError as exc:
         # Same reasoning as create: a structures file is user code and its
         # failure belongs in the modal (see create_connection).
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail=f"could not reopen the connection: {exc}",
+        ) from exc
+    return record.as_dict()
+
+
+@router.put("/{connection_name}/unit")
+def update_unit_connection(connection_name: str, request: UnitConnectionCreate) -> dict[str, Any]:
+    """Rename a unit-folder connection, point it at another folder, or reload it
+    after its XML changed. Same rebuild as any edit (`runtime.replace`)."""
+    _record(connection_name)
+    try:
+        record = get_runtime().replace(connection_name, request.name, request.to_core_config())
+    except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except OSError as exc:
         raise HTTPException(

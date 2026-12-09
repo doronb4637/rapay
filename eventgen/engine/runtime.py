@@ -59,7 +59,9 @@ class TrafficEvent:
     direction: str                  # "sent" or "received"
     peer: str                       # the connections[] name of the other side
     name: str                       # the IRS message class name
+    unit_code: int                  # the SENDING unit's code: ours on send, the peer's on receive
     op_code: int
+    namespace: str                  # the structures module the message class is defined in
     payload: dict[str, Any]         # `to_dict()`: enums as member names
     at: float                       # wall-clock seconds, sub-millisecond resolution
 
@@ -91,6 +93,7 @@ class LinkRuntime:
         self._active: dict[str, Runner] = {}
         self._lock = threading.Lock()
         self._ids = itertools.count(1)
+        self._connect_installed = False
         self._payloads: dict[tuple[str, str], dict[str, Any]] = {}
 
         """ Counters """
@@ -126,7 +129,7 @@ class LinkRuntime:
     """ Lifecycle """
     def start(self, retry: bool = False) -> None:
         """Handlers first, then the transport: a peer can have data waiting the
-        instant the socket opens.
+        instant the socket opens. Safe to call again after `stop()`.
 
         `retry` is core's own unbounded, uncancellable connect retry
         (`core/connections/base.py:270-281`): it blocks until the peer appears, and
@@ -139,13 +142,22 @@ class LinkRuntime:
 
     def stop(self, timeout: float = 5.0) -> None:
         """Schedules before the transport, so no tick fires into a link being torn
-        down and books a failure per tick for the duration of the teardown."""
+        down and books a failure per tick for the duration of the teardown.
+
+        Releases every handler afterwards: core's `close()` keeps them, and the next
+        `start()` registering them again would be refused as a duplicate.
+        """
         self.scheduler.stop_all()
         with self._lock:
             runners = list(self._active.values())
         for runner in runners:
             runner.stop.set()
         self.link.close(timeout=timeout)
+        self.dispatcher.uninstall()
+        if self._connect_installed:
+            for peer_name in self._by_connect:
+                self.link.unit.stop_on_connect(peer_name)
+            self._connect_installed = False
 
     def _install_connect_handlers(self) -> None:
         """Core allows one on-connect callback per unit, so this owns it and fans out.
@@ -155,6 +167,9 @@ class LinkRuntime:
         link does nothing until the peer happens to reconnect, which reads as the
         feature being broken on first use.
         """
+        if self._connect_installed:
+            return
+        self._connect_installed = True
         already_live = self.link.active_peers
         for peer_name in self._by_connect:
             self.link.unit.handle_on_connect(
@@ -285,13 +300,15 @@ class LinkRuntime:
     """ Traffic -- only built when a host listens """
     def _observe_sent(self, peer: str, route: Route, message: Any) -> None:
         if self.on_traffic is not None:
-            self.on_traffic(TrafficEvent("sent", peer, route.name, route.op_code,
+            self.on_traffic(TrafficEvent("sent", peer, route.name, route.unit_code,
+                                         route.op_code, route.defined_in,
                                          message.to_dict(), wall_time()))
 
-    def _observe_arrival(self, arrival: Arrival) -> None:
+    def _observe_arrival(self, arrival: Arrival, route: Route) -> None:
         if self.on_traffic is not None:
             self.on_traffic(TrafficEvent("received", arrival.peer, arrival.name,
-                                         arrival.op_code, arrival.payload, wall_time()))
+                                         route.unit_code, arrival.op_code, route.defined_in,
+                                         arrival.payload, wall_time()))
 
     def _peer_for(self, route: Route) -> str:
         peer = self.link.peer_by_unit_code(route.unit_code)

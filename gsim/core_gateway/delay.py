@@ -35,7 +35,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from .timing import TIMER_TICK_SECONDS, high_resolution_clock, sleep_until
+from eventgen.core_gateway.timing import TIMER_TICK_SECONDS, high_resolution_clock, sleep_until
 
 logger = logging.getLogger("gsim.delay")
 

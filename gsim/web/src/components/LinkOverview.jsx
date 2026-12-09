@@ -22,11 +22,12 @@ import { Badge, EmptyState, Panel, PanelHeader, StatusDot, cx, sideLabel } from 
 import { formatTime, hex, hexTitle } from '../lib/format';
 
 /** The most recent entry involving one peer, in one direction. Entries are
- *  ordered by `seq`, so the last match is the newest. */
+ *  ordered by `seq`, so the last match is the newest. `peer_name`, not
+ *  `unit_name`: a sent entry's `unit_name` is our own name. */
 function lastFor(entries, connectionName, peerName) {
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const entry = entries[i];
-    if (entry.connection_name === connectionName && entry.unit_name === peerName) return entry;
+    if (entry.connection_name === connectionName && entry.peer_name === peerName) return entry;
   }
   return null;
 }

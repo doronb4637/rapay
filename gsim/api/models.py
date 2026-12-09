@@ -324,6 +324,34 @@ class ConnectionImport(BaseModel):
     autostart: bool = True
 
 
+class UnitConnectionCreate(BaseModel):
+    """A unit folder run by Event Gen (`POST /api/connections/unit`, and `PUT
+    /api/connections/{name}/unit` to rename it or reload it after editing its XML).
+
+    `unit_dir` is the folder holding the unit's `connection.json`; everything else
+    -- link, state, panel, use cases -- is read from it, so this is all GSim asks.
+    Its core config is `{"unit_dir": ...}`, which is also what Save writes.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(
+        min_length=1, max_length=64, pattern=CONNECTION_NAME_PATTERN,
+        description=f"Identifies this connection everywhere; {CONNECTION_NAME_HELP}.",
+    )
+    unit_dir: str = Field(min_length=1, description="The unit folder: the one holding connection.json.")
+    autostart: bool = True
+
+    def to_core_config(self) -> dict[str, Any]:
+        return {"unit_dir": self.unit_dir}
+
+
+class UnitStateRequest(BaseModel):
+    """A new value for one unit global; checked against its declared type."""
+    model_config = ConfigDict(extra="forbid")
+
+    value: Any
+
+
 class SendMessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -45,7 +45,8 @@ from .filters import FilterSet
 from .payloads import Prepared, prepare_message
 from .registry import Interface
 from .routekey import route_label
-from .timing import wall_time
+from .units import UnitHost, load_unit_dir
+from eventgen.core_gateway.timing import wall_time
 
 logger = logging.getLogger("gsim.runtime")
 
@@ -212,6 +213,9 @@ class ConnectionRecord:
     #: live one and, if they differ, walks away instead of overwriting
     #: whatever happened since. See `GSimRuntime._finish_start`.
     start_token: int = 0
+    #: Set when this connection is a unit folder run by Event Gen (see `units.py`):
+    #: its use cases own every receive route, so GSim installs no handlers on it.
+    host: UnitHost | None = None
 
     @property
     def parsed(self) -> Any:
@@ -314,13 +318,32 @@ class ConnectionRecord:
                            f"its topics are {self.dds.topic_names}")
         return spec
 
+    def open_transport(self) -> None:
+        """Start the transport, retrying a refused connect (core's own loop). A unit
+        folder's runtime installs its Event Gen handlers first."""
+        if self.host is not None:
+            self.host.runtime.start(retry=True)
+        else:
+            self.unit.start(True)
+
+    def close_transport(self) -> None:
+        """Close the transport. A unit folder's runtime also stops its periodic sends
+        and runs, and releases its handlers so a later start can install them again."""
+        if self.host is not None:
+            self.host.runtime.stop()
+        else:
+            self.unit.close()
+
     def as_dict(self) -> dict[str, Any]:
+        # A unit folder's config is only `{"unit_dir": ...}`; its link is in connection.json.
+        link = self.host.connection if self.host is not None else self.config
         return {
             "name": self.name,
             "running": self.running,
             "connecting": self.connecting,
-            "protocol": self.config.get("protocol"),
-            "side": self.config.get("side"),
+            "protocol": link.get("protocol"),
+            "side": link.get("side"),
+            "unit_dir": None if self.host is None else str(self.host.unit_dir),
             "unit_code": self.own_unit_code,
             "peers": [
                 {"name": name, "unit_code": code} for name, code in self.peers().items()
@@ -565,8 +588,15 @@ class GSimRuntime:
                     f"a connection named {name!r} already exists; names identify "
                     f"connections and must be unique")
 
-        unit = self._manager.create(f"{name}#{next(self._manager_keys)}", config)
-        record = ConnectionRecord(name=name, config=config, unit=unit)
+        manager_key = f"{name}#{next(self._manager_keys)}"
+        if "unit_dir" in config:
+            host = UnitHost(config["unit_dir"], manager_key, self._manager)
+            record = ConnectionRecord(name=name, config=config,
+                                      unit=host.runtime.link.unit, host=host)
+            self._attach_host(record)
+        else:
+            unit = self._manager.create(manager_key, config)
+            record = ConnectionRecord(name=name, config=config, unit=unit)
         with self._lock:
             self._conn_records[name] = record
         connection_name = name
@@ -625,7 +655,7 @@ class GSimRuntime:
         non-retryable error ends the attempt. See `_finish_start`.
         """
         record = self.get(connection_name)
-        if not record.handlers_installed:
+        if record.host is None and not record.handlers_installed:
             self._install_handlers(record)
             record.handlers_installed = True
         with self._lock:
@@ -670,7 +700,7 @@ class GSimRuntime:
         `_started` is true by then, so `close()` is no longer a no-op.
         """
         try:
-            record.unit.start(True)
+            record.open_transport()
         except Exception as exc:
             with self._lock:
                 stale = record.start_token != token
@@ -692,7 +722,7 @@ class GSimRuntime:
         settled.set()
         if stale:
             try:
-                record.unit.close()
+                record.close_transport()
             except Exception:
                 logger.exception(
                     "error closing %r after a connect that outlived its own stop", record.name)
@@ -730,11 +760,12 @@ class GSimRuntime:
         # `_started` is only set once `_startup_all` returns) -- that is not
         # a bug here, it is the one thing `stop()` cannot do anything about
         # until that attempt itself finishes; see `_finish_start`.
-        record.unit.close()
+        record.close_transport()
         # `close()` keeps standing callbacks; left in place, the next start's
         # registration would be refused as a duplicate.
-        self._remove_handlers(record)
-        record.handlers_installed = False
+        if record.handlers_installed:
+            self._remove_handlers(record)
+            record.handlers_installed = False
         self._publish_state(record)
         return record
 
@@ -758,7 +789,7 @@ class GSimRuntime:
         # rename or remove the very peer a filter targets.
         self.filters.remove_connection(connection_name)
         try:
-            record.unit.close()
+            record.close_transport()
         finally:
             with self._lock:
                 self._conn_records.pop(connection_name, None)
@@ -790,6 +821,10 @@ class GSimRuntime:
                     f"a connection named {name!r} already exists; names identify "
                     f"connections and must be unique")
         position = order.index(connection_name) if connection_name in order else len(order)
+        if "unit_dir" in config:
+            # A unit's XML is hand-edited between reloads; one that no longer loads
+            # must leave the running connection alone, so it is checked before teardown.
+            load_unit_dir(config["unit_dir"])
 
         was_running = self.get(connection_name).running
         self.delete(connection_name)
@@ -810,6 +845,10 @@ class GSimRuntime:
     def shutdown(self) -> None:
         self.behaviours.shutdown()      # stop the workers before their targets vanish
         self.filters.shutdown()
+        with self._lock:
+            hosts = [record.host for record in self._conn_records.values() if record.host]
+        for host in hosts:
+            host.runtime.stop()         # periodic sends and runs, before their link goes
         self._manager.shutdown_all()
         with self._lock:
             self._conn_records.clear()
@@ -857,6 +896,63 @@ class GSimRuntime:
         spells enums as member names exactly as a received one always has.
         """
         return self.sender(connection_name, unit_name, op_code, payload).fire().as_dict()
+
+    # -- unit folders ----------------------------------------------------
+    def unit_view(self, connection_name: str) -> dict[str, Any]:
+        """The unit panel of one unit-folder connection (`UnitHost.view`)."""
+        return self._host(connection_name).view()
+
+    def set_unit_state(self, connection_name: str, variable: str, value: Any) -> None:
+        """Write one global of a unit, as its panel does. The change reaches every
+        client as a `unit.state` event, the same as a use case's own `<Set>`.
+
+        Raises `KeyError` for an undeclared variable, `TypeError` for a value of the
+        wrong type, `ValueError` for a name that is not a member of its enum."""
+        self._host(connection_name).runtime.globals.set_external(variable, value)
+
+    def run_use_case(self, connection_name: str, use_case: str) -> bool:
+        """Start a manual use case; its report arrives as a `unit.run` event. False
+        when Event Gen's admission refused it (already running, or at capacity).
+
+        Raises `KeyError` for a use case the unit does not have as manual."""
+        return self._host(connection_name).run(use_case)
+
+    def _host(self, connection_name: str) -> UnitHost:
+        record = self.get(connection_name)
+        if record.host is None:
+            raise LookupError(f"{connection_name!r} is not a unit folder connection")
+        return record.host
+
+    def _attach_host(self, record: ConnectionRecord) -> None:
+        """Route a unit's traffic, state changes and finished runs into GSim.
+
+        All three run on Event Gen's threads (core's executor, a run's thread, the
+        scheduler's); `_log` and `publish` only append and hand off, so they return
+        at once, as Event Gen requires.
+        """
+        host = record.host
+
+        def on_traffic(event) -> None:
+            sent = event.direction == "sent"
+            self._log(record, event.direction, record.name if sent else event.peer,
+                      event.unit_code, event.op_code, event.name, event.payload, None,
+                      namespace=event.namespace, peer_name=event.peer)
+
+        def on_change(variable: str, value: Any) -> None:
+            self.events.publish({"type": "unit.state", "connection_name": record.name,
+                                 "name": variable, "value": value})
+
+        def on_run_finished(report) -> None:
+            entry = report.as_dict()
+            # A report's own instants are perf_counter; the panel shows a time of day.
+            entry["finished_at"] = wall_time()
+            host.runs.append(entry)
+            self.events.publish({"type": "unit.run", "connection_name": record.name,
+                                 "report": entry})
+
+        host.runtime.on_traffic = on_traffic
+        host.runtime.globals.on_change = on_change
+        host.runtime.on_run_finished = on_run_finished
 
     # -- internals -------------------------------------------------------
     def _install_handlers(self, record: ConnectionRecord) -> None:

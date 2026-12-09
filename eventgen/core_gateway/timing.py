@@ -1,12 +1,10 @@
 """
 Sub-millisecond pacing on Windows, behind two names.
 
-**Ported from `gsim/core_gateway/timing.py`.** eventgen may not import gsim, so this
-is a deliberate second copy: a change to one is a change to both. Note that
-`high_resolution_clock` holds two PROCESS-wide knobs, so two copies in one process
-would fight over the refcount -- fine while eventgen and gsim are separate
-processes, and the reason promoting this into `core/tools/` is the right long-term
-fix (a `core` change, so it needs asking first).
+**The one copy in the repo.** GSim imports it from here (gsim -> eventgen is the
+allowed direction) because `high_resolution_clock` holds two PROCESS-wide knobs behind
+a refcount, and GSim hosts Event Gen in one process: two copies would each restore
+the switch interval the other still needs.
 
 This module exists because of one measured fact: **`threading.Event.wait` and
 `asyncio.sleep` cannot go below the Windows system timer tick.** Both end up in

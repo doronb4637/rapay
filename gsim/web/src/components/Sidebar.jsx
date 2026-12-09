@@ -14,13 +14,13 @@
  * order they are read.
  */
 import React from 'react';
-import { Cable, ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Cable, ChevronDown, ChevronRight, FolderCog, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge, EmptyState, IconButton, Panel, PanelHeader, StatusDot, cx, sideLabel } from './ui';
 import { readPref, writePref } from '../lib/prefs';
 import { hex, hexTitle } from '../lib/format';
 
 export default function Sidebar({
-  connections, selectedName, onSelect, onCreate, onEdit, onDelete, onToggle, className,
+  connections, selectedName, onSelect, onCreate, onCreateUnit, onEdit, onDelete, onToggle, className,
 }) {
   const selected = connections.find((connection) => connection.name === selectedName) ?? null;
   // The footer is a fixed block competing with the list for the column's
@@ -39,6 +39,7 @@ export default function Sidebar({
     <Panel className={className}>
       <PanelHeader title="Connections" icon={Cable} count={connections.length}>
         <IconButton icon={Plus} title="Create connection" onClick={onCreate} />
+        <IconButton icon={FolderCog} title="Add a unit folder (Event Gen)" onClick={onCreateUnit} />
         <IconButton
           icon={Pencil}
           title={selected ? `Edit ${selected.name}` : 'Select a connection to edit'}
@@ -135,6 +136,8 @@ export default function Sidebar({
                       className="block truncate font-mono text-meta text-slate-500"
                       title={hexTitle(connection.unit_code, 'unitCode')}
                     >
+                      {/* A unit folder is a whole simulated unit: Event Gen runs it. */}
+                      {connection.unit_dir && <span className="text-sky-400">unit · </span>}
                       {/* DDS has no side; the unit IS its role in the Interface. */}
                       {connection.protocol}/
                       {connection.dds ? connection.dds.unit : sideLabel(connection.protocol, connection.side)} ·{' '}

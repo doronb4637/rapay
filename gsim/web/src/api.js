@@ -42,6 +42,15 @@ export const api = {
   // `{name, config, autostart}`, core-shaped, from `lib/sessionFile.js`.
   importConnection: (body) => request('/api/connections/import', { method: 'POST', body: JSON.stringify(body) }),
   deleteConnection: (id) => request(`/api/connections/${id}`, { method: 'DELETE' }),
+  // A unit folder run by Event Gen: `body` is `{name, unit_dir, autostart}`. PUT
+  // also reloads it after its XML changed.
+  createUnit: (body) => request('/api/connections/unit', { method: 'POST', body: JSON.stringify(body) }),
+  updateUnit: (id, body) => request(`/api/connections/${id}/unit`, { method: 'PUT', body: JSON.stringify(body) }),
+  unitView: (id) => request(`/api/units/${id}`),
+  setUnitState: (id, variable, value) =>
+    request(`/api/units/${id}/state/${encodeURIComponent(variable)}`, { method: 'PUT', body: JSON.stringify({ value }) }),
+  runUseCase: (id, useCase) =>
+    request(`/api/units/${id}/runs/${encodeURIComponent(useCase)}`, { method: 'POST' }),
   start: (id) => request(`/api/connections/${id}/start`, { method: 'POST' }),
   stop: (id) => request(`/api/connections/${id}/stop`, { method: 'POST' }),
 

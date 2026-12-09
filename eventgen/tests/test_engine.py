@@ -326,3 +326,32 @@ def test_an_unknown_manual_use_case_names_the_real_ones(manager, tmp_path):
 
     with pytest.raises(ConfigError, match="have: Ask ON"):
         driver.start_manual("Ask OFF")
+
+
+@pytest.mark.slow
+def test_a_stopped_unit_starts_again_with_its_handlers(pair):
+    """A host stops and restarts a unit; core keeps callbacks across close(), so stop
+    must release them or the second start is refused as a duplicate registration."""
+    responder, driver = pair
+    driver.stop()
+    driver.start()
+    assert driver.link.connected_peers(["Tiful"], timeout=10)
+
+    report = driver.run_manual("Ask ON")
+
+    assert report.status == "PASSED", report.timeline()
+
+
+@pytest.mark.slow
+def test_traffic_names_the_sending_unit_and_the_layout(pair):
+    responder, driver = pair
+    heard: list = []
+    driver.on_traffic = heard.append
+
+    driver.run_manual("Ask ON")
+
+    assert wait_for(lambda: len(heard) == 2)
+    sent, received = heard
+    assert (sent.unit_code, received.unit_code) == (DTU_UNIT, TIFUL_UNIT)
+    assert sent.namespace == received.namespace
+    assert sent.namespace.endswith("tiful_to_dtu")
