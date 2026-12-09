@@ -32,6 +32,7 @@ class VariableDef:
     raw: str | None = None                     # absent => unset
     pairs: tuple[tuple[str, Any], ...] = ()    # dict
     items: tuple[Any, ...] = ()                # list
+    enum: str | None = None                    # the ICD enum an `enum` global names
 
     @property
     def is_unset(self) -> bool:

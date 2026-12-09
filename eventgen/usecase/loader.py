@@ -62,7 +62,9 @@ def load_global_registry(path: Path) -> GlobalRegistry:
         return GlobalRegistry()
     variables = list(_variables(_parse(path), path.name))
     return GlobalRegistry({variable.name: materialise(variable) for variable in variables},
-                          {variable.name: variable.type for variable in variables})
+                          {variable.name: variable.type for variable in variables},
+                          {variable.name: variable.enum for variable in variables
+                           if variable.enum is not None})
 
 
 def _parse(path: Path) -> ET.Element:
@@ -132,6 +134,7 @@ def _variables(parent: ET.Element | None, source: str) -> Iterable[model.Variabl
             name=name, type=declared, raw=raw,
             pairs=tuple(_pairs(element, source, of)),
             items=tuple(_items(element, source, of)),
+            enum=(element.get("enum") or "").strip() or None,
         )
 
 

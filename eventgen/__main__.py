@@ -67,8 +67,10 @@ def _validate(args) -> int:
             faults.append(single)
             print(f"FAIL {name}: {single}", file=sys.stderr)
             continue
+        controls = sum(len(group.controls) for group in unit.panel.groups)
         print(f"OK   {name}: {len(unit.use_cases)} use case(s) across "
-              f"{len({use_case.peer for use_case in unit.use_cases})} peer(s)")
+              f"{len({use_case.peer for use_case in unit.use_cases})} peer(s), "
+              f"panel: {controls} control(s) from {unit.panel.source}")
     if faults:
         raise ConfigErrors(faults)
     return 0

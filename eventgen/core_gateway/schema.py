@@ -19,8 +19,10 @@ question); its contents are not, and `unreachable_because` says so by name.
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
-from typing import Any, Iterator
+from enum import Enum
+from typing import Any, Iterable, Iterator
 
 from . import bootstrap  # noqa: F401  -- must precede every `core` import
 
@@ -28,7 +30,7 @@ from core.IRS.bitfields import BitField
 from core.IRS.core import ArrayField, Structure
 from core.IRS.fields import BaseField, EnumField, Field
 
-__all__ = ["Target", "message_targets", "field_at", "unreachable_because"]
+__all__ = ["Target", "message_targets", "field_at", "unreachable_because", "find_enums"]
 
 #: Kinds that carry a single decoded value, so a `match` / `assert` / `<If>` can put
 #: one on the side of an operator. A struct, a whole bitfield or an array cannot.
@@ -138,3 +140,19 @@ def field_at(message_class: type, parts: tuple[str, ...]) -> BaseField | None:
             return None
         current = found.baseType if isinstance(found, ArrayField) else found
     return current if isinstance(current, BaseField) else None
+
+
+def find_enums(namespaces: Iterable[str], name: str) -> list[type[Enum]]:
+    """Every distinct `Enum` class called `name` in these loaded structures modules.
+
+    A `GlobalRegistry.xml` variable names its ICD enum (`enum="E_Flag"`) so a
+    dropdown's choices come from the ICD and cannot drift from it. One class
+    imported into several modules counts once; two different classes with one name
+    are returned separately so the caller can refuse to guess.
+    """
+    found: dict[int, type[Enum]] = {}
+    for namespace in namespaces:
+        candidate = vars(sys.modules[namespace]).get(name)
+        if isinstance(candidate, type) and issubclass(candidate, Enum):
+            found[id(candidate)] = candidate
+    return list(found.values())

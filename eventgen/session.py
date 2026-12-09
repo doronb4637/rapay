@@ -5,6 +5,7 @@ A config directory -> a runnable unit. This is where the layout is decided.
     +- Tiful/                    the simulated unit
        +- connection.json        core connection config (core/configs/connection.schema.json)
        +- GlobalRegistry.xml     the unit's state, shared by the use cases of every peer
+       +- Panel.xml              optional: how a host draws the state (see panel.py)
        +- DTU/                   one directory per peer; the name MUST match a
           |                      connections[] key, or loading fails naming the real ones
           +- *.xml               use cases, each declaring its own <Trigger>
@@ -28,9 +29,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .core_gateway.link import Link, LinkSpec, read_connection_config
+from .core_gateway.schema import find_enums
 from .engine.runtime import LinkRuntime
-from .engine.state import GlobalRegistry
+from .engine.state import UNSET, GlobalRegistry
 from .errors import ConfigError, ConfigErrors
+from .panel import PANEL_FILE, Panel, default_panel, load_panel
 from .usecase import model
 from .usecase.binder import Binder
 from .usecase.loader import load_global_registry, load_use_case
@@ -40,7 +43,6 @@ logger = logging.getLogger("eventgen.session")
 CONNECTION_FILE = "connection.json"
 REGISTRY_FILE = "GlobalRegistry.xml"
 PAYLOAD_DIR = "payloads"
-
 
 
 @dataclass
@@ -53,6 +55,7 @@ class UnitConfig:
     globals: GlobalRegistry = field(default_factory=GlobalRegistry)
     payload_dirs: dict[str, Path] = field(default_factory=dict)
     spec: LinkSpec | None = None
+    panel: Panel | None = None
 
 
 def discover_units(config_root: Path) -> list[str]:
@@ -79,7 +82,15 @@ def load_unit(config_root: Path, unit_name: str) -> UnitConfig:
     unit = UnitConfig(name=unit_name, root=root, connection=connection, spec=spec,
                       globals=load_global_registry(root / REGISTRY_FILE))
 
-    errors: list[ConfigError] = []
+    errors: list[ConfigError] = _resolve_enums(unit.globals, spec)
+    try:
+        unit.panel = (load_panel(root / PANEL_FILE, unit.globals)
+                      if (root / PANEL_FILE).is_file() else default_panel(unit.globals))
+    except ConfigErrors as bad_panel:
+        errors.extend(bad_panel.errors)
+    except ConfigError as bad_panel:
+        errors.append(bad_panel)
+
     peer_dirs = [child for child in sorted(root.iterdir()) if child.is_dir()]
     if not peer_dirs:
         errors.append(ConfigError(
@@ -95,7 +106,7 @@ def load_unit(config_root: Path, unit_name: str) -> UnitConfig:
         if (peer_dir / PAYLOAD_DIR).is_dir():
             unit.payload_dirs[peer.name] = peer_dir / PAYLOAD_DIR
 
-        binder = Binder(peer, unit.globals.snapshot())
+        binder = Binder(peer, unit.globals.snapshot(), unit.globals.choices)
         for path in sorted(peer_dir.glob("*.xml")):
             if path.name.lower() == REGISTRY_FILE.lower():
                 # The old per-peer layout: refused, or its variables would silently vanish.
@@ -112,6 +123,42 @@ def load_unit(config_root: Path, unit_name: str) -> UnitConfig:
     if errors:
         raise ConfigErrors(errors)
     return unit
+
+
+def _resolve_enums(registry: GlobalRegistry, spec: LinkSpec) -> list[ConfigError]:
+    """Give every `enum` global its ICD enum's member names, in `registry.choices`.
+
+    An enum global must name its enum (`enum="E_Flag"`): a dropdown needs the
+    choices, and a starting value or `<Set>` literal that is not a member would be
+    sent, and never compare equal to anything, without a word.
+    """
+    errors: list[ConfigError] = []
+    source = f"{spec.unit_name}/{REGISTRY_FILE}"
+    namespaces = [namespace for peer in spec.peers.values() for namespace in peer.namespaces]
+    for name, declared in registry.types.items():
+        enum_name = registry.enums.get(name)
+        if declared != "enum":
+            if enum_name is not None:
+                errors.append(ConfigError(f"global.{name}: enum= only applies to "
+                                          f'type="enum", not {declared}', source))
+            continue
+        if enum_name is None:
+            errors.append(ConfigError(f"global.{name}: an enum variable must name its "
+                                      f'ICD enum, e.g. enum="E_Mode"', source))
+            continue
+        found = find_enums(namespaces, enum_name)
+        if len(found) != 1:
+            problem = "no enum" if not found else f"{len(found)} different enums"
+            errors.append(ConfigError(f"global.{name}: {problem} named {enum_name!r} in "
+                                      f"this unit's structures", source))
+            continue
+        members = tuple(member.name for member in found[0])
+        registry.choices[name] = members
+        start = registry.get(name)
+        if start is not UNSET and start not in members:
+            errors.append(ConfigError(f"global.{name}: {start!r} is not a member of "
+                                      f"{enum_name} -- has {', '.join(members)}", source))
+    return errors
 
 
 def build_runtime(unit: UnitConfig, manager) -> LinkRuntime:

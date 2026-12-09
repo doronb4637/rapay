@@ -59,8 +59,11 @@ def _python_type(value: Any) -> str | None:
 class Binder:
     """Binds every use case of one peer, collecting every fault it finds."""
 
-    def __init__(self, peer: Peer, globals_: Any) -> None:
+    def __init__(self, peer: Peer, globals_: Any,
+                 choices: dict[str, tuple[str, ...]] | None = None) -> None:
         self.peer = peer
+        #: `enum` global -> its ICD enum's member names, so `<Set>` can check a literal.
+        self.global_choices = dict(choices or {})
         #: The materialised `GlobalRegistry.xml`. Values, not just names, because a
         #: global's Python type is what types a `<Set>` literal written into it.
         self.global_values: dict[str, Any] = (
@@ -126,6 +129,7 @@ class Binder:
             self._check_reference(step.target, where, writing=True)
             self._check_value(step.value, where)
             if isinstance(step.value, Literal):
+                self._check_enum_literal(step.target, step.value.value, where)
                 return replace(step, value=Literal(
                     self._type_for_variable(step.target, step.value.value, where)))
             return step
@@ -237,6 +241,15 @@ class Binder:
                     self._trigger_route.message_class):
                 self._fail(f"{where} {reference}: "
                            f"{self._trigger_route.name} has no such field")
+
+    def _check_enum_literal(self, target: Reference, raw: Any, where: str) -> None:
+        """`<Set target="global.mode" value="SCN"/>`: a typo in a member name would
+        otherwise be stored, sent, and never compare equal to anything."""
+        members = self.global_choices.get(target.parts[0])
+        if target.scope == "global" and target.index is None and members is not None \
+                and raw not in members:
+            self._fail(f"{where} {target}: {raw!r} is not a member of its enum -- "
+                       f"has {', '.join(members)}")
 
     def _type_for_variable(self, target: Reference, raw: Any, where: str) -> Any:
         """Type a `<Set>` literal by the declared type of what it is written into."""

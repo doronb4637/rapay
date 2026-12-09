@@ -28,6 +28,7 @@ config/
 └── Tiful/                       the unit you are simulating
     ├── connection.json          transport: protocol, IP, ports, unit codes, Structures
     ├── GlobalRegistry.xml       the unit's state, shared by the use cases of every peer
+    ├── Panel.xml                optional: how GSim draws that state (sliders, dropdowns...)
     └── DTU/                     one directory per peer, named exactly as in connection.json
         ├── AnswerFlagQuery.xml  a use case
         ├── Heartbeat.xml
@@ -186,7 +187,51 @@ Enums only support `==` and `!=`; ordering one compares a name to a number and i
 </Variable>
 ```
 
-The same syntax fills `GlobalRegistry.xml`, with `<GlobalRegistry>` as the root element.
+The same syntax fills `GlobalRegistry.xml`, with `<GlobalRegistry>` as the root element, with
+one addition: **an `enum` variable there must name its ICD enum**, so its values come from the ICD
+and cannot drift from it:
+
+```xml
+<Variable name="mode" type="enum" enum="E_Mode" value="STANDBY"/>
+```
+
+`validate` then checks the starting value, and every `<Set target="global.mode" value="..."/>`,
+against that enum's members, and GSim offers exactly those members in the mode dropdown.
+
+## The unit's panel: `Panel.xml`
+
+GSim draws a panel for each simulated unit, so a person can drive its state while it runs — move
+the azimuth, switch the mode to SCAN, raise a fault. Changing a value changes what the unit sends
+next: a periodic status message re-reads its variables on every tick, so no use case has to change.
+
+Without a `Panel.xml`, GSim draws one control per `GlobalRegistry.xml` variable, chosen by type.
+Write one to group, label and shape the controls:
+
+```xml
+<Panel>
+    <Group title="Mode">
+        <Dropdown var="mode"/>
+        <Toggle   var="fault" label="Fault"/>
+    </Group>
+    <Group title="Antenna">
+        <Slider  var="azimuth" min="0" max="360" step="0.5" units="deg"/>
+        <Readout var="lastCommand"/>
+    </Group>
+</Panel>
+```
+
+| control | shows a variable of type | attributes |
+| --- | --- | --- |
+| `<Dropdown>` | `enum` — its ICD members | `var`, `label` |
+| `<Toggle>` | `bool` | `var`, `label` |
+| `<Slider>` | `int`, `float` | `var`, `label`, `min`, `max` (required), `step`, `units` |
+| `<Number>` | `int`, `float` | `var`, `label`, `units` |
+| `<Text>` | `string` | `var`, `label` |
+| `<Readout>` | anything, read-only | `var`, `label`, `units` |
+
+The default panel uses `Dropdown`, `Toggle`, `Number`, `Text`, and `Readout` for dicts and lists.
+`validate` checks that every `var` is declared in `GlobalRegistry.xml` and that its control fits
+its type. The panel is only for people: the same use cases run headless in CI without it.
 
 ## When something goes wrong
 

@@ -34,7 +34,7 @@ UNSET = object()
 #: wired to a numeric variable is a caller bug, not a 1.
 _EXTERNAL_TYPES: dict[str, tuple[type, ...]] = {
     "int": (int,), "float": (int, float), "bool": (bool,),
-    "string": (str,), "enum": (str, int),
+    "string": (str,), "enum": (str,),
 }
 
 
@@ -42,11 +42,17 @@ class GlobalRegistry:
     """One unit's shared, persistent variables -- its state, across every peer."""
 
     def __init__(self, initial: dict[str, Any] | None = None,
-                 types: dict[str, str] | None = None) -> None:
+                 types: dict[str, str] | None = None,
+                 enums: dict[str, str] | None = None) -> None:
         self._lock = threading.RLock()
         self._values: dict[str, Any] = dict(initial or {})
         #: Each variable's declared type from `GlobalRegistry.xml`; checks `set_external`.
         self.types: dict[str, str] = dict(types or {})
+        #: `enum` variable -> the ICD enum it names (`enum="E_Flag"`).
+        self.enums: dict[str, str] = dict(enums or {})
+        #: `enum` variable -> that ICD enum's member names, filled in by `load_unit`
+        #: once the structures are loaded. A dropdown's choices.
+        self.choices: dict[str, tuple[str, ...]] = {}
         #: Called with `(name, new value)` after every change, from whichever thread
         #: made it (a run, the scheduler, or the caller of `set_external`). Outside
         #: the lock, so it may read the registry; it must return quickly.
@@ -78,14 +84,15 @@ class GlobalRegistry:
         """Set a variable from outside the engine -- a slider, a dropdown, a script.
 
         The value must already be the variable's declared type: `int`, `float` (an
-        int is accepted), `bool`, `string`, or for `enum` a member NAME (or its
-        number). Use cases see it from their next read on; a periodic send picks it
-        up on its next tick.
+        int is accepted), `bool`, `string`, or for `enum` a member NAME of its ICD
+        enum -- names, because that is how every message spells an enum. Use cases
+        see it from their next read on; a periodic send picks it up on its next tick.
 
         Raises:
             KeyError: no variable of that name is declared in `GlobalRegistry.xml`.
             TypeError: the value is the wrong type, or the variable is a dict or
                 list, which have no single value to set.
+            ValueError: an enum value that is not a member of its ICD enum.
         """
         if name not in self.types:
             raise KeyError(f"no global variable named {name!r} -- declared: "
@@ -99,6 +106,10 @@ class GlobalRegistry:
         if bool_for_number or not isinstance(value, allowed):
             raise TypeError(f"global.{name} is declared {declared}; got "
                             f"{type(value).__name__} {value!r}")
+        members = self.choices.get(name)
+        if members is not None and value not in members:
+            raise ValueError(f"global.{name}: {value!r} is not a member of "
+                             f"{self.enums[name]} -- has {', '.join(members)}")
         self.set(name, float(value) if declared == "float" else value)
 
     def _changed(self, name: str) -> None:

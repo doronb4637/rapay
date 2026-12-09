@@ -161,6 +161,9 @@
         <!-- An enum's readable spelling. It wins over value=, because to_dict()
              spells enums as member names. -->
         <xs:attribute name="repr" type="xs:string"/>
+        <!-- GlobalRegistry.xml only, and required there for type="enum": the ICD
+             enum whose member names are this variable's values (a dropdown's choices). -->
+        <xs:attribute name="enum" type="xs:string"/>
     </xs:complexType>
 
     <xs:complexType name="VariablesDefinition">
@@ -196,5 +199,51 @@
     </xs:element>
 
     <xs:element name="GlobalRegistry" type="VariablesDefinition"/>
+
+    <!-- Panel.xml: how a host draws the unit's state. var= names a GlobalRegistry.xml
+         variable; `eventgen validate` checks it exists and fits the control. -->
+    <xs:complexType name="Control">
+        <xs:attribute name="var" type="xs:string" use="required"/>
+        <xs:attribute name="label" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:complexType name="Slider">
+        <xs:complexContent>
+            <xs:extension base="Control">
+                <xs:attribute name="min" type="xs:decimal" use="required"/>
+                <xs:attribute name="max" type="xs:decimal" use="required"/>
+                <xs:attribute name="step" type="xs:decimal"/>
+                <xs:attribute name="units" type="xs:string"/>
+            </xs:extension>
+        </xs:complexContent>
+    </xs:complexType>
+
+    <xs:complexType name="NumberControl">
+        <xs:complexContent>
+            <xs:extension base="Control">
+                <xs:attribute name="units" type="xs:string"/>
+            </xs:extension>
+        </xs:complexContent>
+    </xs:complexType>
+
+    <xs:complexType name="Group">
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="Dropdown" type="Control"/>        <!-- enum -->
+            <xs:element name="Toggle" type="Control"/>          <!-- bool -->
+            <xs:element name="Slider" type="Slider"/>           <!-- int, float -->
+            <xs:element name="Number" type="NumberControl"/>    <!-- int, float -->
+            <xs:element name="Text" type="Control"/>            <!-- string -->
+            <xs:element name="Readout" type="NumberControl"/>   <!-- any; read-only -->
+        </xs:choice>
+        <xs:attribute name="title" type="xs:string"/>
+    </xs:complexType>
+
+    <xs:element name="Panel">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="Group" type="Group" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
 
 </xs:schema>

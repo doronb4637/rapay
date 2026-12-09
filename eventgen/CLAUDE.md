@@ -68,6 +68,7 @@ To see the whole thing work, run `--unit Tiful` in one shell and `--unit DTU --s
 eventgen/
   __main__.py            CLI: run | validate | show-routes | list-usecases
   session.py             a config directory -> a runnable unit; the layout lives here
+  panel.py               Panel.xml -> the controls a host draws; never read by the engine
   errors.py              ConfigError (process-fatal, collected) vs RunError (fails one run)
 
   core_gateway/          THE ONLY PACKAGE THAT IMPORTS core
@@ -118,6 +119,7 @@ config/
 +- Tiful/                    the simulated unit
    +- connection.json        a core connection config (core/configs/connection.schema.json)
    +- GlobalRegistry.xml     the unit's state, shared by every peer; refused inside a peer dir
+   +- Panel.xml              optional; how a host draws that state (default: one control per variable)
    +- DTU/                   one directory per peer; the name MUST match a connections[] key
       +- *.xml               use cases, each declaring its own <Trigger>
       +- payloads/*.json     optional pre-canned <Send payload="..."> bodies
@@ -304,6 +306,11 @@ attributes, one listener each, because there is one host.
 - **`set_external` is the only typed write.** A value from a UI is external input, so it is checked
   against the variable's declared type; `<Set>` inside a use case was already typed by the binder.
 - `on_change` fires for every write, including a use case's `<Set>`, so a panel never goes stale.
+- **An `enum` global names its ICD enum** (`enum="E_Flag"`); `session._resolve_enums` finds it in
+  the unit's structures modules (`schema.find_enums`) and fills `registry.choices`. Those choices
+  check the starting value, `<Set>` literals (binder) and `set_external`, and are the dropdown's
+  options. Values are member NAMES throughout, because that is how `to_dict()` spells an enum.
+- `UnitConfig.panel` is `Panel.xml` checked against the registry, or `panel.default_panel`.
 
 ## Conventions
 

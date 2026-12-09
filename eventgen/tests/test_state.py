@@ -75,3 +75,14 @@ def test_a_reported_dict_is_a_copy(registry):
     registry.set_in("flagStatus", "OFF", 1)
 
     assert changes[0] == {"ON": 2, "OFF": 0}
+
+
+def test_an_enum_must_be_one_of_its_icd_members(registry):
+    registry.enums["mode"] = "E_Mode"
+    registry.choices["mode"] = ("STANDBY", "SCAN")
+
+    registry.set_external("mode", "SCAN")
+    with pytest.raises(ValueError, match="'SCN' is not a member of E_Mode -- has STANDBY, SCAN"):
+        registry.set_external("mode", "SCN")
+    with pytest.raises(TypeError, match="declared enum"):
+        registry.set_external("mode", 1)       # numbers never equal a decoded member name
