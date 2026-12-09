@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GlobalRegistry>
+    <!-- Shared by every use case on the Tiful <-> DTU link, for its lifetime. -->
+    <Variable name="unitStatus" type="int" value="1"/>
+
+    <!-- Enum keys are member NAMES because `Message.to_dict()` spells them that
+         way; a numeric key here would never compare equal to anything off the wire. -->
+    <Variable name="flagStatus" type="dict">
+        <Pair key="A"           value="0"/>
+        <Pair key="B"           value="1"/>
+        <Pair key="C"           value="2"/>
+    </Variable>
+</GlobalRegistry>

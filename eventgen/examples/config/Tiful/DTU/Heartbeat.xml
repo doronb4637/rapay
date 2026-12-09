@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+     Was `Status.xml`, which sent a message called `unitStatus` at opcode 0x0067.
+     No such message exists in this ICD: `tiful_to_dtu.py` never registers it, and
+     0x0067 is not a route on either unit. `eventgen validate` says so at load,
+     instead of failing once per tick at run time. The heartbeat below uses a
+     message that really is registered.
+
+     `periodic` detaches a drift compensated loop that outlives this run, and
+     `global.unitStatus` is re-read on EVERY tick. That is precisely what core's own
+     `periodic_sending` cannot do: it encodes once, at schedule time.
+
+     It heartbeats on Flag=OFF deliberately. `GeneralFlag` is also the reply to a
+     flag query, so a heartbeat on Flag=ON would satisfy the `<Receive>` in DTU's
+     round trip use case and that use case would pass without the real reply ever
+     arriving. That is the engine behaving correctly (one message, one route, first
+     correlated match wins) and it is exactly why `match` exists.
+-->
+<UseCase name="Heartbeat">
+    <Trigger onConnect="true"/>
+
+    <Sequence>
+        <Log text="link up, starting 200ms heartbeat"/>
+
+        <Send message="GeneralFlag" periodic="200">
+            <Payload>
+                <Flag  value="OFF"/>
+                <value value="global.unitStatus"/>
+            </Payload>
+        </Send>
+    </Sequence>
+</UseCase>
