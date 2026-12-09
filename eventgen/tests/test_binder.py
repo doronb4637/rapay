@@ -21,11 +21,11 @@ from .conftest import DTU_UNIT, TIFUL_UNIT
 
 
 @pytest.fixture()
-def peer(tiful_namespace) -> Peer:
+def peer(tiful_interface) -> Peer:
     """The DTU peer as Tiful sees it: we send as 0x01, DTU sends as 0x02."""
-    return Peer(name="DTU", unit_code=DTU_UNIT, namespaces=(tiful_namespace,),
+    return Peer(name="DTU", unit_code=DTU_UNIT, namespaces=tiful_interface.namespaces,
                 messages=LinkMessages("DTU", TIFUL_UNIT, DTU_UNIT,
-                                      [tiful_namespace]))
+                                      tiful_interface))
 
 
 def bind(peer: Peer, tmp_path: Path, xml: str, globals_=None) -> list[str]:

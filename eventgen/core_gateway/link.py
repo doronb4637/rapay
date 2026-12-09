@@ -13,10 +13,9 @@ no `config` at all (`core/connections/base.py:39-63`), and `CompositeUnit` has n
 even privately -- gsim keeps its own record for the same reason. Reading it back off
 a running connection is not an option, so it is held here from the start.
 
-Structures modules are imported HERE, before any index is built, because importing
-one IS the registration (`IRS.REGISTRY.register_message` captures the caller's
-module name as the namespace). An index built first would be empty and say the ICD
-defines nothing.
+Each peer's message index is built from the `Interface` core's own
+`load_interfaces` gives that link -- the same call a `Connection` makes -- so
+eventgen resolves names against exactly the layouts core will use.
 """
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ from typing import Any, Sequence
 from . import bootstrap  # noqa: F401  -- must precede every `core` import
 
 from core.connections import ConnectionConfig, ConnectionManager, Unit
-from core.tools.general import import_modules
+from core.connections.config import load_interfaces
 
 from ..errors import ConfigError
 from .registry import LinkMessages
@@ -82,14 +81,14 @@ class LinkSpec:
 
         self._reject_unsupported_protocol()
         self.own_unit_code: int = self.config.unitCode
-        self._import_structures()
+        interfaces = self._load_interfaces()
         self.peers: dict[str, Peer] = {
             name: Peer(
                 name=name,
                 unit_code=endpoint.unitCode,
-                namespaces=tuple(endpoint.structures),
+                namespaces=interfaces[name].namespaces,
                 messages=LinkMessages(name, self.own_unit_code,
-                                      endpoint.unitCode, endpoint.structures),
+                                      endpoint.unitCode, interfaces[name]),
             )
             for name, endpoint in self._endpoints().items()
         }
@@ -145,31 +144,15 @@ class LinkSpec:
         """`connections[name] -> UnitEndpoint` (`core/connections/config.py:633`)."""
         return self.config.connections
 
-    def _import_structures(self) -> None:
-        """Register every layout this link declares, before any index is built.
-
-        `import_modules` is core's own loader, so a `.py` path and a dotted name
-        resolve exactly as they do for a real connection -- and `_assert_registered`
-        still rejects a structures file that registers nothing, at the config that
-        named it rather than at the first send.
-        """
-        spellings: list[str] = []
-        for endpoint in self._endpoints().values():
-            spellings.extend(getattr(endpoint, "structures_raw", ()) or ())
-        for key in ("Structures", "structures"):
-            declared = self.config_data.get(key)
-            if isinstance(declared, str):
-                spellings.append(declared)
-            elif isinstance(declared, (list, tuple)):
-                spellings.extend(declared)
-
-        for spelling in dict.fromkeys(spellings):          # de-duplicated, ordered
-            try:
-                import_modules(spelling)
-            except Exception as exc:
-                raise ConfigError(
-                    f"could not load structures {spelling!r}: {exc}", self.source
-                ) from None
+    def _load_interfaces(self) -> dict[str, Any]:
+        """`{peer name: Interface}`, via core's own loader, so a `.py` path and a
+        dotted name resolve exactly as they do for a real connection. Any failure
+        (missing file, two files giving one route two layouts) is a ConfigError
+        naming connection.json rather than a traceback from inside core."""
+        try:
+            return load_interfaces(self.config)
+        except Exception as exc:
+            raise ConfigError(f"could not load structures: {exc}", self.source) from None
 
 
 class Link(LinkSpec):

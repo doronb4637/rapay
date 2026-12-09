@@ -1,12 +1,10 @@
 """
-Where a variable lives: `global` per link, `local` per run, `trigger` read-only.
+Where a variable lives: `global` per unit, `local` per run, `trigger` read-only.
 
-`global` is shared by every use case on one link and mutated from several run
-threads at once, so it is lock-guarded. It is per LINK -- the directory it is
-configured in -- rather than per simulated unit: the sample config calls it
-"unit-wide persistent state" but files it under the peer, and the peer is the
-honest scope. Cross-peer state would be a separate `unit.` scope, which nothing
-has needed yet.
+`global` is the simulated unit's state, shared by the use cases of every peer and
+mutated from several run threads at once, so it is lock-guarded. It is per UNIT
+because a physical unit has one mode, angle or fault state however many peers it
+talks to; `GlobalRegistry.xml` therefore sits beside `connection.json`.
 
 `trigger` is the message that started the run, exposed as an ordinary scope so any
 step can read it. That is what makes `<Process>` optional rather than boilerplate:
@@ -27,7 +25,7 @@ UNSET = object()
 
 
 class GlobalRegistry:
-    """One link's shared, persistent variables."""
+    """One unit's shared, persistent variables -- its state, across every peer."""
 
     def __init__(self, initial: dict[str, Any] | None = None) -> None:
         self._lock = threading.RLock()
@@ -63,7 +61,7 @@ class GlobalRegistry:
 
 
 class Scopes:
-    """One run's view: its own locals, the link's globals, its trigger message."""
+    """One run's view: its own locals, the unit's globals, its trigger message."""
 
     def __init__(self, globals_: GlobalRegistry, locals_: dict[str, Any] | None = None,
                  trigger: Arrival | None = None) -> None:

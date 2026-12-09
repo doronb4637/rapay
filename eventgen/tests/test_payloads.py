@@ -18,8 +18,8 @@ from .conftest import DTU_UNIT, TIFUL_UNIT
 
 
 @pytest.fixture()
-def tiful(tiful_namespace: str) -> LinkMessages:
-    return LinkMessages("DTU", TIFUL_UNIT, DTU_UNIT, [tiful_namespace])
+def tiful(tiful_interface) -> LinkMessages:
+    return LinkMessages("DTU", TIFUL_UNIT, DTU_UNIT, tiful_interface)
 
 
 def test_an_enum_accepts_its_member_name(tiful):

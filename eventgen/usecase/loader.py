@@ -57,7 +57,7 @@ def load_use_case(path: Path) -> model.UseCase:
 
 
 def load_global_registry(path: Path) -> dict[str, Any]:
-    """`GlobalRegistry.xml` -> the link's initial shared variables."""
+    """`GlobalRegistry.xml` -> the unit's initial shared variables."""
     if not path.exists():
         return {}
     root = _parse(path)

@@ -140,8 +140,7 @@ def test_every_route_registers_and_a_message_arrives(manager):
     # why `payloads.py` builds every message this way.
     outgoing = client.peer("Tiful").messages.send.resolve("GetGeneralFlag")
     client.unit.send_message(
-        outgoing.message_class.from_dict({"Flag": "ON"}).fill(),
-        outgoing.op_code, unit_name="Tiful")
+        outgoing.message_class.from_dict({"Flag": "ON"}).fill(), unit_name="Tiful")
 
     assert arrived.wait(timeout=5), "no message reached the eager handler"
     assert received[0].to_dict()["Flag"] == "ON"
@@ -165,15 +164,12 @@ def test_a_dds_config_is_refused_at_load_with_the_reason():
     """Left to itself DDS produces "no message named 'X' ... known: (none
     registered)" for every step, which reads like a broken structures path rather
     than an unsupported transport."""
-    dds = {
-        "protocol": "dds", "side": "subscriber", "ip": "0.0.0.0",
-        "unitCode": TIFUL_UNIT,
-        "connections": {"DTU": {"port": 77, "unitCode": DTU_UNIT}},
-        "topics": [{"topic": "T", "type": "Track", "direction": "subscribe"}],
-    }
+    # Dotted, as core's own DDS tests import it: a path load of an already-imported file raises.
+    dds = {"protocol": "dds", "unit": "SensorUnit",
+           "dds_interface": "core.DDS.Interfaces.example_interface"}
 
     with pytest.raises(ConfigError) as caught:
-        LinkSpec("Tiful", dds)
+        LinkSpec("Sensor", dds)
 
     message = str(caught.value)
     assert "not supported yet" in message

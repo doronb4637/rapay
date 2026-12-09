@@ -9,16 +9,16 @@ from __future__ import annotations
 
 import pytest
 
-from eventgen.core_gateway.registry import LinkMessages, MessageIndex
+from eventgen.core_gateway.registry import Interface, LinkMessages, MessageIndex
 from eventgen.errors import AmbiguousMessage, MessageNotFound
 
 from .conftest import DTU_UNIT, TIFUL_UNIT
 
 
 @pytest.fixture()
-def tiful_to_dtu(tiful_namespace: str) -> LinkMessages:
+def tiful_to_dtu(tiful_interface) -> LinkMessages:
     """The link as TIFUL sees it: we are 0x01, the peer is 0x02."""
-    return LinkMessages("DTU", TIFUL_UNIT, DTU_UNIT, [tiful_namespace])
+    return LinkMessages("DTU", TIFUL_UNIT, DTU_UNIT, tiful_interface)
 
 
 """ One opcode, two directions -- the case a flat name->opcode map cannot express """
@@ -47,14 +47,19 @@ def test_message_names_are_case_insensitive(tiful_to_dtu):
         assert tiful_to_dtu.send.resolve(spelling).op_code == 0x0012
 
 
-""" Ambiguity -- one class registered on many opcodes under one unit code """
-def test_a_name_on_two_opcodes_refuses_to_guess(test_namespace):
-    """`Text` is registered on 22 routes, (1, 10) and (1, 11) among them.
+""" Ambiguity -- one name on two opcodes under one unit code """
+@pytest.fixture()
+def two_texts() -> Interface:
+    """A link merging two structures files that each define a `Text` for unit 1,
+    on opcodes 10 and 11. Each file is valid on its own; only the link is ambiguous."""
+    first, second = type("Text", (), {}), type("Text", (), {})
+    return Interface(("a.first", "b.second"), {(1, 0x000A): first, (1, 0x000B): second})
 
-    Picking whichever dict insertion won is the silent-drift failure this whole
-    module exists to prevent, so the name alone is not answerable.
-    """
-    index = MessageIndex(1, [test_namespace], "send", "Peer")
+
+def test_a_name_on_two_opcodes_refuses_to_guess(two_texts):
+    """Picking whichever dict insertion won is the silent-drift failure this whole
+    module exists to prevent, so the name alone is not answerable."""
+    index = MessageIndex(1, two_texts, "send", "Peer")
 
     with pytest.raises(AmbiguousMessage) as caught:
         index.resolve("Text")
@@ -64,15 +69,15 @@ def test_a_name_on_two_opcodes_refuses_to_guess(test_namespace):
     assert 'opcode="0x000A"' in message                      # and how to fix it
 
 
-def test_an_explicit_opcode_resolves_the_ambiguity(test_namespace):
-    index = MessageIndex(1, [test_namespace], "send", "Peer")
+def test_an_explicit_opcode_resolves_the_ambiguity(two_texts):
+    index = MessageIndex(1, two_texts, "send", "Peer")
 
     assert index.resolve("Text", op_code=0x000B).op_code == 0x000B
     assert index.resolve("Text", op_code=0x000A).op_code == 0x000A
 
 
-def test_an_explicit_opcode_the_name_does_not_have_is_refused(test_namespace):
-    index = MessageIndex(1, [test_namespace], "send", "Peer")
+def test_an_explicit_opcode_the_name_does_not_have_is_refused(two_texts):
+    index = MessageIndex(1, two_texts, "send", "Peer")
 
     with pytest.raises(MessageNotFound, match="not on opcode 0x00FF"):
         index.resolve("Text", op_code=0x00FF)

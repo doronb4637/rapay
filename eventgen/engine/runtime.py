@@ -43,15 +43,12 @@ class LinkRuntime:
     """Everything one link needs to execute use cases against its peers."""
 
     def __init__(self, link: Link,
-                 globals_by_peer: dict[str, GlobalRegistry] | None = None,
+                 globals_: GlobalRegistry | None = None,
                  payload_dirs: dict[str, Path] | None = None,
                  max_active_runs: int = MAX_ACTIVE_RUNS) -> None:
         self.link = link
-        #: One registry per PEER, not per unit: `GlobalRegistry.xml` lives in the
-        #: peer directory, and the peer is the honest scope for state shared between
-        #: the use cases of one link. Cross-peer state would be a separate `unit.`
-        #: scope, which nothing has needed yet.
-        self._globals = dict(globals_by_peer or {})
+        #: The unit's state: ONE registry shared by the use cases of every peer.
+        self.globals = globals_ if globals_ is not None else GlobalRegistry()
         self.payload_dirs = dict(payload_dirs or {})
         self.max_active_runs = max_active_runs
         self.results = Results()
@@ -205,7 +202,7 @@ class LinkRuntime:
             run_id = f"{use_case.name}#{next(self._ids)}"
             runner = Runner(
                 use_case=use_case,
-                scopes=Scopes(self.globals_for(use_case.peer),
+                scopes=Scopes(self.globals,
                               _initial_locals(use_case), trigger),
                 sender=_LinkSender(self, use_case.peer),
                 run_id=run_id, trigger=trigger)
@@ -230,8 +227,7 @@ class LinkRuntime:
 
     """ Sending """
     def _send_now(self, route: Route, message: Any) -> None:
-        self.link.unit.send_message(message, route.op_code,
-                                    unit_name=self._peer_for(route))
+        self.link.unit.send_message(message, unit_name=self._peer_for(route))
 
     def _peer_for(self, route: Route) -> str:
         peer = self.link.peer_by_unit_code(route.unit_code)
@@ -242,13 +238,6 @@ class LinkRuntime:
         if len(self.link.peers) == 1:
             return next(iter(self.link.peers))
         raise RunError(f"cannot tell which peer {route} is for")
-
-    def globals_for(self, peer: str) -> GlobalRegistry:
-        """That peer directory's `GlobalRegistry.xml`, created empty if it had none."""
-        registry = self._globals.get(peer)
-        if registry is None:
-            registry = self._globals[peer] = GlobalRegistry()
-        return registry
 
     def payload_file(self, peer: str, name: str | None) -> dict[str, Any]:
         """A pre-canned `<Send payload="...">` body, read once and cached."""
@@ -291,8 +280,7 @@ class _LinkSender:
         self.peer = peer
 
     def send(self, route: Route, message: Any) -> None:
-        self.runtime.link.unit.send_message(message, route.op_code,
-                                            unit_name=self.peer)
+        self.runtime.link.unit.send_message(message, unit_name=self.peer)
 
     def start_periodic(self, route: Route, step: model.Send, scopes: Scopes) -> None:
         self.runtime.scheduler.start(route, step, scopes, self.peer)

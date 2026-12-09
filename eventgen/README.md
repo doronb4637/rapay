@@ -27,8 +27,8 @@ A working two-unit example lives in `examples/config/`. Run `--unit Tiful` in on
 config/
 └── Tiful/                       the unit you are simulating
     ├── connection.json          transport: protocol, IP, ports, unit codes, Structures
+    ├── GlobalRegistry.xml       the unit's state, shared by the use cases of every peer
     └── DTU/                     one directory per peer, named exactly as in connection.json
-        ├── GlobalRegistry.xml   state shared by every use case on this link
         ├── AnswerFlagQuery.xml  a use case
         ├── Heartbeat.xml
         └── payloads/            optional pre-canned JSON bodies
@@ -142,7 +142,7 @@ Nothing inside an array can be addressed — `Areas.fr` cannot mean one of 35 el
 ### Values
 
 - `local.x` — this run's own variables, from `<VariablesDefinition>`
-- `global.y` — shared across the link, from `GlobalRegistry.xml`
+- `global.y` — the unit's state, shared by every peer's use cases, from `GlobalRegistry.xml`
 - `trigger.Field` — a field of the message that started this use case, readable anywhere
 - anything else is a literal: `ON`, `1`, `0x12`
 - `global.flagStatus[local.which]` — index a dict variable, with a variable as the key

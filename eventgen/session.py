@@ -4,15 +4,18 @@ A config directory -> a runnable unit. This is where the layout is decided.
     config/
     +- Tiful/                    the simulated unit
        +- connection.json        core connection config (core/configs/connection.schema.json)
+       +- GlobalRegistry.xml     the unit's state, shared by the use cases of every peer
        +- DTU/                   one directory per peer; the name MUST match a
           |                      connections[] key, or loading fails naming the real ones
-          +- GlobalRegistry.xml  that link's shared state
           +- *.xml               use cases, each declaring its own <Trigger>
           +- payloads/*.json     optional pre-canned <Send payload="..."> bodies
 
 `connection.json` is the piece the original specification had nowhere to put: there
 was no place for IP, port, protocol or `Structures`. Rather than inventing a format
 it reuses core's, which already has a published JSON Schema.
+
+`GlobalRegistry.xml` sits beside it, not in a peer directory, because a physical
+unit has ONE mode, angle or fault state no matter how many peers it talks to.
 
 **Every fault is collected, not raised on the first.** `eventgen validate` exists to
 show everything wrong with a configuration in one pass, so `load_unit` gathers errors
@@ -38,8 +41,6 @@ CONNECTION_FILE = "connection.json"
 REGISTRY_FILE = "GlobalRegistry.xml"
 PAYLOAD_DIR = "payloads"
 
-#: Files in a peer directory that are configuration rather than use cases.
-_RESERVED = frozenset({REGISTRY_FILE.lower()})
 
 
 @dataclass
@@ -49,7 +50,7 @@ class UnitConfig:
     root: Path
     connection: dict
     use_cases: list[model.UseCase] = field(default_factory=list)
-    globals_by_peer: dict[str, GlobalRegistry] = field(default_factory=dict)
+    globals: GlobalRegistry = field(default_factory=GlobalRegistry)
     payload_dirs: dict[str, Path] = field(default_factory=dict)
     spec: LinkSpec | None = None
 
@@ -75,7 +76,8 @@ def load_unit(config_root: Path, unit_name: str) -> UnitConfig:
 
     connection = read_connection_config(root / CONNECTION_FILE)
     spec = LinkSpec(unit_name, connection, source=f"{unit_name}/{CONNECTION_FILE}")
-    unit = UnitConfig(name=unit_name, root=root, connection=connection, spec=spec)
+    unit = UnitConfig(name=unit_name, root=root, connection=connection, spec=spec,
+                      globals=GlobalRegistry(load_global_registry(root / REGISTRY_FILE)))
 
     errors: list[ConfigError] = []
     peer_dirs = [child for child in sorted(root.iterdir()) if child.is_dir()]
@@ -90,14 +92,16 @@ def load_unit(config_root: Path, unit_name: str) -> UnitConfig:
         except ConfigError as unknown:
             errors.append(unknown)
             continue
-        unit.globals_by_peer[peer.name] = GlobalRegistry(
-            load_global_registry(peer_dir / REGISTRY_FILE))
         if (peer_dir / PAYLOAD_DIR).is_dir():
             unit.payload_dirs[peer.name] = peer_dir / PAYLOAD_DIR
 
-        binder = Binder(peer, unit.globals_by_peer[peer.name].snapshot())
+        binder = Binder(peer, unit.globals.snapshot())
         for path in sorted(peer_dir.glob("*.xml")):
-            if path.name.lower() in _RESERVED:
+            if path.name.lower() == REGISTRY_FILE.lower():
+                # The old per-peer layout: refused, or its variables would silently vanish.
+                errors.append(ConfigError(
+                    f"{REGISTRY_FILE} belongs in the unit directory {root.name}/, "
+                    f"not in a peer directory -- move it up one level", str(path)))
                 continue
             try:
                 unit.use_cases.append(binder.bind(load_use_case(path)))
@@ -114,7 +118,7 @@ def build_runtime(unit: UnitConfig, manager) -> LinkRuntime:
     """A live runtime for an already-validated unit. Opens no socket until start()."""
     link = Link(unit.name, unit.connection, manager,
                 source=f"{unit.name}/{CONNECTION_FILE}")
-    runtime = LinkRuntime(link, unit.globals_by_peer, unit.payload_dirs)
+    runtime = LinkRuntime(link, unit.globals, unit.payload_dirs)
 
     errors: list[ConfigError] = []
     for use_case in unit.use_cases:

@@ -93,7 +93,7 @@ eventgen/
     inbox.py               one run's bounded buffer and its place to wait
     runner.py              the step interpreter, on the run's own thread
     scheduler.py           periodic sends: absolute deadlines, per-tick re-evaluation
-    state.py               global (per peer) / local (per run) / trigger scopes
+    state.py               global (per unit) / local (per run) / trigger scopes
     report.py              run outcomes, timelines, JSON + JUnit-XML
 
   examples/config/       a corrected Tiful <-> DTU sample set
@@ -105,9 +105,9 @@ eventgen/
 | import | used for |
 | --- | --- |
 | `core.connections.ConnectionManager` / `Unit` / `ConnectionConfig` | `link.py` — the factory, and the parsed config the `Unit` Protocol does not expose |
-| `core.IRS.irs_parser.list_routes` (+ its error types) | `registry.py` — the name index, read-only |
+| `core.IRS.irs_parser.Interface` (+ its error types) | `registry.py` — the name index, read-only, one per link |
 | `core.IRS.core.{ArrayField, Structure}`, `IRS.bitfields.BitField`, `IRS.fields.{Field, EnumField, BaseField}` | `schema.py`, `payloads.py` — introspecting `Message._fields_` |
-| `core.tools.general.import_modules` | `link.py` — registering a link's structures modules |
+| `core.connections.config.load_interfaces` | `link.py` — each peer's `Interface`, built exactly as a `Connection` builds it, with no sockets |
 
 All four are confined to `core_gateway/`. Nothing in `usecase/` or `engine/` imports `core`.
 
@@ -117,8 +117,8 @@ All four are confined to `core_gateway/`. Nothing in `usecase/` or `engine/` imp
 config/
 +- Tiful/                    the simulated unit
    +- connection.json        a core connection config (core/configs/connection.schema.json)
+   +- GlobalRegistry.xml     the unit's state, shared by every peer; refused inside a peer dir
    +- DTU/                   one directory per peer; the name MUST match a connections[] key
-      +- GlobalRegistry.xml  that link's shared state
       +- *.xml               use cases, each declaring its own <Trigger>
       +- payloads/*.json     optional pre-canned <Send payload="..."> bodies
 ```

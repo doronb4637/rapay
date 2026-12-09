@@ -13,7 +13,7 @@
     <Trigger manual="true"/>
 
     <VariablesDefinition>
-        <Variable name="changedFlag"        type="enum" value="A"/>
+        <Variable name="changedFlag"        type="enum" value="ON"/>
         <Variable name="returnedFlagStatus" type="int"/>
         <Variable name="targetStatus"       type="int"  value="0"/>
     </VariablesDefinition>

@@ -68,7 +68,7 @@ def _validate(args) -> int:
             print(f"FAIL {name}: {single}", file=sys.stderr)
             continue
         print(f"OK   {name}: {len(unit.use_cases)} use case(s) across "
-              f"{len(unit.globals_by_peer)} peer(s)")
+              f"{len({use_case.peer for use_case in unit.use_cases})} peer(s)")
     if faults:
         raise ConfigErrors(faults)
     return 0

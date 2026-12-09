@@ -77,7 +77,7 @@ def build(unit_name: str, config: dict, peer_name: str, manager: ConnectionManag
 
     link = Link(unit_name, config, manager)
     globals_ = GlobalRegistry(load_global_registry(directory / "GlobalRegistry.xml"))
-    runtime = LinkRuntime(link, {peer_name: globals_}, {peer_name: directory})
+    runtime = LinkRuntime(link, globals_, {peer_name: directory})
 
     binder = Binder(link.peer(peer_name), globals_.snapshot())
     bound = [binder.bind(load_use_case(directory / name)) for name in files]
@@ -150,7 +150,7 @@ def manager():
 
 
 @pytest.fixture()
-def pair(manager, tmp_path, tiful_namespace):
+def pair(manager, tmp_path, tiful_interface):
     """Tiful answering, DTU asking, both live on loopback."""
     port = free_port()
     responder = build(

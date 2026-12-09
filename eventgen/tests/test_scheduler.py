@@ -23,9 +23,9 @@ from .conftest import DTU_UNIT, TIFUL_UNIT
 
 
 @pytest.fixture()
-def route(tiful_namespace):
+def route(tiful_interface):
     return LinkMessages("DTU", TIFUL_UNIT, DTU_UNIT,
-                        [tiful_namespace]).send.resolve("GeneralFlag")
+                        tiful_interface).send.resolve("GeneralFlag")
 
 
 def periodic(interval_ms: int) -> model.Send:

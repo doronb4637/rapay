@@ -1,11 +1,11 @@
 """
-A read-only, per-link view of the IRS registry: message NAME -> route.
+A read-only, per-link view of the link's IRS `Interface`: message NAME -> route.
 
 This is the file that replaces `OPCODE_MAP.xml`. The hand-written map had already
 drifted from the ICD on every entry (`getGeneralFlag` mapped to `0x0001`, where
 `core/IRS/Structures/Tiful/tiful_to_dtu.py` registers `GetGeneralFlag` at `0x0011`
 and `0x0001` on that unit is really `ArrayOfAreas`), so the name index is DERIVED
-from `IRS.irs_parser.list_routes` instead -- there is one source of truth for
+from the link's `Interface` instead -- there is one source of truth for
 `(unitCode, opCode) -> message class`, and it is the structures file.
 
 Two things make this more than a dict comprehension:
@@ -23,10 +23,9 @@ both sit on `0x0012` -- so a single flat index cannot express the link at all.
 dict insertion won, so `resolve()` raises and names every candidate opcode, and the
 use case says which it meant with an explicit `opcode=`.
 
-Everything here goes through `irs_parser`, never the registry dicts: a structures
-file describes ONE link, so which layout answers a route depends on which module the
-link declared, and duplicating that lookup order is how eventgen would end up
-executing against a different message than core would actually parse.
+There is no process-wide registry: a structures file describes ONE link, and the
+`Interface` handed in here is the one core's `load_interfaces` builds for that link,
+so eventgen resolves names against exactly the layouts core will parse and send.
 """
 from __future__ import annotations
 
@@ -36,10 +35,10 @@ from typing import Sequence
 from . import bootstrap  # noqa: F401  -- must precede every `core` import
 
 from core.IRS.irs_parser import (
+    Interface,
     IRSAmbiguousError,
     IRSDataError,
     IRSNotFoundError,
-    list_routes,
 )
 
 from ..errors import AmbiguousMessage, MessageNotFound
@@ -47,7 +46,7 @@ from ..errors import AmbiguousMessage, MessageNotFound
 #: Re-exported so the layers above can catch what core raises without importing
 #: core themselves -- nothing outside `core_gateway` reaches into IRS directly.
 __all__ = [
-    "Route", "MessageIndex", "LinkMessages",
+    "Interface", "Route", "MessageIndex", "LinkMessages",
     "IRSAmbiguousError", "IRSDataError", "IRSNotFoundError",
 ]
 
@@ -59,50 +58,40 @@ class Route:
     unit_code: int                  # ours when sending, the peer's when receiving
     op_code: int
     message_class: type
-    defined_in: str                 # the structures module that registered it
-    namespaces: tuple[str, ...]     # the link's scope, handed to irs_to_bytes/parse_irs
+    defined_in: str                 # the structures module the class is defined in
+    namespaces: tuple[str, ...]     # the link's structures modules, for messages
 
     def __str__(self) -> str:
         return f"{self.name} (unit=0x{self.unit_code:02X}, op=0x{self.op_code:04X})"
 
 
 class MessageIndex:
-    """Every message one unit code may carry, within one namespace scope.
+    """Every message one unit code may carry on one link.
 
     `direction` and `link` are carried only so an error can say which side of which
     link it is talking about -- a bare "unknown message" is useless in a process
     holding four links open.
     """
 
-    def __init__(self, unit_code: int, namespaces: Sequence[str] | None,
+    def __init__(self, unit_code: int, interface: Interface,
                  direction: str, link: str) -> None:
         self.unit_code = unit_code
-        self.namespaces: tuple[str, ...] = tuple(namespaces or ())
+        self.namespaces: tuple[str, ...] = interface.namespaces
         self.direction = direction
         self.link = link
 
         by_name: dict[str, list[Route]] = {}
         by_opcode: dict[int, Route] = {}
-        # An empty scope means UNSCOPED -- every registered module -- which is what
-        # a link declaring no `Structures` gets, exactly as in core.
-        for op_code, message_class, namespace in list_routes(
-                unit_code, self.namespaces or None):
+        for op_code, message_class in interface.routes(unit_code):
             route = Route(
                 name=message_class.__name__,
                 unit_code=unit_code,
                 op_code=op_code,
                 message_class=message_class,
-                defined_in=namespace,
+                defined_in=message_class.__module__,
                 namespaces=self.namespaces,
             )
-            # Two namespaces registering the SAME class on one opcode is not a
-            # conflict, just the same route seen twice; keep the first. Two
-            # DIFFERENT classes on one opcode is core's own IRSAmbiguousError,
-            # raised at resolution rather than pre-empted here.
-            existing = by_opcode.get(op_code)
-            if existing is not None and existing.message_class is message_class:
-                continue
-            by_opcode.setdefault(op_code, route)
+            by_opcode[op_code] = route
             by_name.setdefault(route.name.lower(), []).append(route)
 
         self._by_name = {name: tuple(routes) for name, routes in by_name.items()}
@@ -158,7 +147,7 @@ class MessageIndex:
                 f"on link {self.link!r}{scope}")
 
     def _short_namespaces(self) -> list[str]:
-        """A structures file loaded by PATH registers under a synthetic namespace
+        """A structures file loaded by PATH is imported under a synthetic namespace
         mirroring the whole directory tree (`irs_structures.C__.Projects...`), which
         buries the one part a reader needs. Keep the tail."""
         return [".".join(name.split(".")[-2:]) for name in self.namespaces]
@@ -171,15 +160,15 @@ class MessageIndex:
 class LinkMessages:
     """Both directions of one link: what we may send, what the peer may send.
 
-    `send` is indexed by OUR unit code because `irs_to_bytes` is called with it (the
+    `send` is indexed by OUR unit code because a message is encoded with it (the
     receiver needs to know who sent the message); `receive` is indexed by the PEER's,
-    because `parse_irs` selects the layout by the sender's code.
+    because core selects the layout by the sender's code.
     """
 
     def __init__(self, link: str, own_unit_code: int, peer_unit_code: int,
-                 namespaces: Sequence[str] | None) -> None:
+                 interface: Interface) -> None:
         self.link = link
         self.own_unit_code = own_unit_code
         self.peer_unit_code = peer_unit_code
-        self.send = MessageIndex(own_unit_code, namespaces, "send", link)
-        self.receive = MessageIndex(peer_unit_code, namespaces, "receive", link)
+        self.send = MessageIndex(own_unit_code, interface, "send", link)
+        self.receive = MessageIndex(peer_unit_code, interface, "receive", link)
