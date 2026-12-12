@@ -73,7 +73,8 @@ class Schedule:
 class Scheduler:
     """Every periodic send on one link. Keyed by route; a restart replaces."""
 
-    def __init__(self, send: Callable[[Route, Any], None]) -> None:
+    def __init__(self, send: Callable[[str, Route, Any], None]) -> None:
+        """`send(peer, route, message)` transmits one tick to the named peer."""
         self._send = send
         self._schedules: dict[ScheduleKey, Schedule] = {}
         self._lock = threading.Lock()
@@ -156,7 +157,7 @@ class Scheduler:
             # unusable here, and it is what makes `global.unitStatus` live.
             values = _payload(schedule)
             message = build_message(schedule.route, values)
-            self._send(schedule.route, message)
+            self._send(schedule.key[0], schedule.route, message)
         except ConnectionError as gone:
             # The link is provably down. Retire rather than booking a failure per
             # tick for the rest of the session.

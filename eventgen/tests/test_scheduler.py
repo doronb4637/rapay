@@ -44,7 +44,7 @@ class Recorder:
         self.values: list[int] = []
         self.lock = threading.Lock()
 
-    def __call__(self, route, message) -> None:
+    def __call__(self, peer, route, message) -> None:
         with self.lock:
             self.at.append(time.perf_counter())
             self.values.append(message.to_dict()["value"])
@@ -118,7 +118,7 @@ def test_a_connection_error_retires_the_loop_instead_of_failing_per_tick(route):
     link is gone, the same rule core's own echo sender uses."""
     calls = []
 
-    def dead(route, message):
+    def dead(peer, route, message):
         calls.append(1)
         raise ConnectionError("No active TCP peer for unit 'DTU'")
 
@@ -136,7 +136,7 @@ def test_a_connection_error_retires_the_loop_instead_of_failing_per_tick(route):
 @pytest.mark.slow
 def test_a_transient_error_is_counted_and_the_loop_survives(route):
     """A peer not yet connected is transient; one bad tick must not end a schedule."""
-    def flaky(route, message):
+    def flaky(peer, route, message):
         raise ValueError("not ready")
 
     scheduler = Scheduler(flaky)

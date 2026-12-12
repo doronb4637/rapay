@@ -297,8 +297,7 @@ class LinkRuntime:
         return report
 
     """ Sending """
-    def _send_now(self, route: Route, message: Any) -> None:
-        peer = self._peer_for(route)
+    def _send_now(self, peer: str, route: Route, message: Any) -> None:
         self.link.unit.send_message(message, unit_name=peer)
         self._observe_sent(peer, route, message)
 
@@ -314,16 +313,6 @@ class LinkRuntime:
             self.on_traffic(TrafficEvent("received", arrival.peer, arrival.name,
                                          route.unit_code, arrival.op_code, route.defined_in,
                                          arrival.payload, wall_time()))
-
-    def _peer_for(self, route: Route) -> str:
-        peer = self.link.peer_by_unit_code(route.unit_code)
-        if peer is not None:
-            return peer.name
-        # An outbound route carries OUR unit code, so it matches no peer; with one
-        # peer configured there is no ambiguity to resolve.
-        if len(self.link.peers) == 1:
-            return next(iter(self.link.peers))
-        raise RunError(f"cannot tell which peer {route} is for")
 
     def payload_file(self, peer: str, name: str | None) -> dict[str, Any]:
         """A pre-canned `<Send payload="...">` body, read once and cached."""
@@ -366,8 +355,7 @@ class _LinkSender:
         self.peer = peer
 
     def send(self, route: Route, message: Any) -> None:
-        self.runtime.link.unit.send_message(message, unit_name=self.peer)
-        self.runtime._observe_sent(self.peer, route, message)
+        self.runtime._send_now(self.peer, route, message)
 
     def start_periodic(self, route: Route, step: model.Send, scopes: Scopes) -> None:
         self.runtime.scheduler.start(route, step, scopes, self.peer)

@@ -105,10 +105,6 @@ class LinkSpec:
             f"a peer directory must match a connections[] key exactly. known: {known}",
             name)
 
-    def peer_by_unit_code(self, unit_code: int) -> Peer | None:
-        return next((peer for peer in self.peers.values()
-                     if peer.unit_code == unit_code), None)
-
     """ Internals """
     def _reject_unsupported_protocol(self) -> None:
         """DDS is refused here, at load, with the reason.

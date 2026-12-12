@@ -7,6 +7,7 @@ use case writes must be what another peer's use case reads.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -161,3 +162,36 @@ def test_a_panel_file_is_loaded_and_its_faults_fail_validation(tmp_path):
     with pytest.raises(ConfigErrors, match="<Toggle> cannot show a variable of type enum"):
         load_unit(root, "Tiful")
 
+
+
+HEARTBEAT = """
+<UseCase name="Heartbeat">
+    <Trigger manual="true"/>
+    <Sequence>
+        <Send message="GeneralFlag" periodic="20">
+            <Payload><Flag value="ON"/><value value="global.mode"/></Payload>
+        </Send>
+    </Sequence>
+</UseCase>
+"""
+
+
+@pytest.mark.slow
+def test_a_periodic_send_goes_to_its_own_peer_when_the_unit_has_several(tmp_path, monkeypatch):
+    """An outbound route carries the unit's OWN code, so it cannot say which peer
+    it is for; the peer has to come from the use case's directory."""
+    root = write_unit(tmp_path)
+    (root / "Tiful" / "DTU2" / "Heartbeat.xml").write_text(HEARTBEAT.strip(),
+                                                           encoding="utf-8")
+    runtime = build_runtime(load_unit(root, "Tiful"), ConnectionManager())
+    sent_to = []
+    monkeypatch.setattr(runtime.link.unit, "send_message",
+                        lambda message, unit_name: sent_to.append(unit_name))
+
+    runtime.run_manual("Heartbeat")
+    time.sleep(0.15)
+    [schedule] = runtime.scheduler.active()
+    runtime.scheduler.stop_all()
+
+    assert schedule.errors == 0, schedule.last_error
+    assert sent_to and set(sent_to) == {"DTU2"}
