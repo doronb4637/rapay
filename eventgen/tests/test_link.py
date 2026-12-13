@@ -13,17 +13,16 @@ import threading
 
 import pytest
 
-from eventgen.core_gateway import bootstrap
+from eventgen.core_gateway import bootstrap  # noqa: F401  -- before any `core` import
 from eventgen.core_gateway.link import Link, LinkSpec
 from eventgen.errors import ConfigError
 
 from core.connections import ConnectionManager
 
-from .conftest import DTU_UNIT, TIFUL_UNIT
+from .conftest import DTU_UNIT, TIFUL_STRUCTURES, TIFUL_UNIT
 
 #: An absolute path, so the loader's own path handling is what is under test here
 #: rather than whatever directory pytest happened to start in.
-TIFUL_PY = str(bootstrap.CORE_ROOT / "IRS" / "Structures" / "Tiful" / "tiful_to_dtu.py")
 
 
 def free_port() -> int:
@@ -39,7 +38,7 @@ def tiful_config(port: int, side: str = "server") -> dict:
         "ip": "127.0.0.1", "local_ip": "127.0.0.1",
         "unitCode": TIFUL_UNIT,
         "connections": {"DTU": {"port": port, "unitCode": DTU_UNIT,
-                                "Structures": [TIFUL_PY]}},
+                                "Structures": [TIFUL_STRUCTURES]}},
     }
 
 
@@ -50,7 +49,7 @@ def dtu_config(port: int, side: str = "client") -> dict:
         "ip": "127.0.0.1", "local_ip": "127.0.0.1",
         "unitCode": DTU_UNIT,
         "connections": {"Tiful": {"port": port, "unitCode": TIFUL_UNIT,
-                                  "Structures": [TIFUL_PY]}},
+                                  "Structures": [TIFUL_STRUCTURES]}},
     }
 
 

@@ -90,6 +90,7 @@ class LinkRuntime:
         self._by_message: dict[tuple[str, int], model.UseCase] = {}
         self._by_connect: dict[str, list[model.UseCase]] = {}
         self._manual: dict[str, model.UseCase] = {}
+        self._by_name: dict[str, model.UseCase] = {}
         self._active: dict[str, Runner] = {}
         self._lock = threading.Lock()
         self._ids = itertools.count(1)
@@ -104,10 +105,14 @@ class LinkRuntime:
     def add(self, use_case: model.UseCase) -> None:
         """Index one bound use case by its trigger.
 
-        Two use cases on one message is a ConfigError naming both files -- the
-        collision safety a central ROUTING_MAP gave, enforced here by code instead of
-        by the convention that a file be named after its message.
+        Two use cases on one message, or with one name, is a ConfigError naming both
+        files.
         """
+        named = self._by_name.setdefault(use_case.name.lower(), use_case)
+        if named is not use_case:
+            raise ConfigError(
+                f"both {named.source!r} and {use_case.source!r} are named {use_case.name!r} -- "
+                f"a unit's runs and manual buttons are told apart by name", use_case.source)
         trigger = use_case.trigger
         if trigger.kind == "message":
             if trigger.route is None:

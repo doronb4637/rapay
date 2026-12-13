@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from eventgen.core_gateway import bootstrap
+from eventgen.core_gateway import bootstrap  # noqa: F401  -- before any `core` import
 from eventgen.core_gateway.link import Link
 from eventgen.engine.runtime import LinkRuntime
 from eventgen.errors import ConfigError, ConfigErrors
@@ -32,9 +32,8 @@ from eventgen.usecase.loader import load_global_registry, load_use_case
 
 from core.connections import ConnectionManager
 
-from .conftest import DTU_UNIT, TIFUL_UNIT
+from .conftest import DTU_UNIT, TIFUL_STRUCTURES, TIFUL_UNIT
 
-TIFUL_PY = str(bootstrap.CORE_ROOT / "IRS" / "Structures" / "Tiful" / "tiful_to_dtu.py")
 
 
 def wait_for(condition, timeout: float = 5.0) -> bool:
@@ -59,7 +58,7 @@ def config_for(own: int, peer_name: str, peer_code: int, port: int, side: str) -
         "protocol": "tcp", "side": side,
         "ip": "127.0.0.1", "local_ip": "127.0.0.1", "unitCode": own,
         "connections": {peer_name: {"port": port, "unitCode": peer_code,
-                                    "Structures": [TIFUL_PY]}},
+                                    "Structures": [TIFUL_STRUCTURES]}},
     }
 
 
@@ -326,6 +325,13 @@ def test_an_unknown_manual_use_case_names_the_real_ones(manager, tmp_path):
 
     with pytest.raises(ConfigError, match="have: Ask ON"):
         driver.start_manual("Ask OFF")
+
+
+def test_two_use_cases_with_one_name_is_a_load_error_naming_both(manager, tmp_path):
+    with pytest.raises(ConfigError, match="'AskOn.xml' and 'AskOnAgain.xml' are named"):
+        build("DTU", config_for(DTU_UNIT, "Tiful", TIFUL_UNIT, free_port(), "client"),
+              "Tiful", manager, tmp_path,
+              {"AskOn.xml": ask_for("ON"), "AskOnAgain.xml": ask_for("ON")})
 
 
 @pytest.mark.slow

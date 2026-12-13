@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<UseCase name="Verify Flag Round Trip">
+<UseCase name="Change DTU State">
     <Trigger message="ChangeDTUState"/>
 
     <Sequence>

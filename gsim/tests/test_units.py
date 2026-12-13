@@ -2,7 +2,8 @@
 Unit-folder connections: GSim hosting Event Gen (`gsim/core_gateway/units.py`).
 
 Runs the example Tiful <-> DTU pair from `eventgen/examples/config`, copied so each
-test gets its own free port, through the same API routes the UI calls.
+test gets its own free port, through the same API routes the UI calls. The copy gets
+its own manual DTU use case, so the tests do not depend on which ones the example has.
 """
 from __future__ import annotations
 
@@ -21,6 +22,18 @@ from gsim.core_gateway import runtime as runtime_module
 from gsim.core_gateway.runtime import GSimRuntime
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "eventgen" / "examples" / "config"
+
+#: Answered by the example Tiful's `FlagQuery.xml`.
+ASK_FLAG = """
+<UseCase name="Ask Flag">
+    <Trigger manual="true"/>
+    <Sequence>
+        <Send message="GetGeneralFlag"><Payload><Flag value="C"/></Payload></Send>
+        <Receive message="GeneralFlag" timeout="3000"><Flag match="C"/></Receive>
+        <Terminate status="PASSED"/>
+    </Sequence>
+</UseCase>
+"""
 
 
 def wait_for(condition, timeout: float = 5.0) -> bool:
@@ -48,6 +61,7 @@ def units(tmp_path) -> Path:
         config = json.loads(path.read_text(encoding="utf-8"))
         config["connections"][peer]["port"] = port
         path.write_text(json.dumps(config), encoding="utf-8")
+    (tmp_path / "DTU" / "Tiful" / "AskFlag.xml").write_text(ASK_FLAG.strip(), encoding="utf-8")
     return tmp_path
 
 
@@ -87,23 +101,28 @@ def test_a_manual_use_case_runs_against_the_other_unit_and_reports(gsim, units):
     assert wait_for(lambda: "Tiful" in runtime.get("DTU").unit.active_units)
 
     view = client.get("/api/units/DTU").json()
-    assert view["manual"] == ["Verify Flag Round Trip"]
-    assert client.post("/api/units/DTU/runs/Verify Flag Round Trip").status_code == 202
+    assert view["manual"] == ["Ask Flag"]
+    assert client.post("/api/units/DTU/runs/Ask Flag").status_code == 202
 
-    assert wait_for(lambda: any(e["type"] == "unit.run" and e["connection_name"] == "DTU"
-                                for e in events))
-    report = next(e["report"] for e in events
-                  if e["type"] == "unit.run" and e["connection_name"] == "DTU")
+    def ask_flag_reports():     # DTU's onConnect use case reports runs too
+        return [e["report"] for e in events if e["type"] == "unit.run"
+                and e["connection_name"] == "DTU" and e["report"]["use_case"] == "Ask Flag"]
+
+    assert wait_for(ask_flag_reports)
+    report = ask_flag_reports()[0]
     assert report["status"] == "PASSED", report
-    assert client.get("/api/units/DTU").json()["runs"][-1]["run_id"] == report["run_id"]
+    runs = client.get("/api/units/DTU").json()["runs"]
+    assert report["run_id"] in [run["run_id"] for run in runs]
 
 
 @pytest.mark.slow
 def test_event_gen_traffic_lands_in_the_console_with_both_names(gsim, units):
     client, runtime, _events = gsim
     add_pair(client, units)
+    assert wait_for(lambda: "Tiful" in runtime.get("DTU").unit.active_units)
 
-    # Tiful's heartbeat use case sends GeneralFlag periodically once DTU connects.
+    # Tiful's FlagQuery.xml answers with a GeneralFlag.
+    assert client.post("/api/units/DTU/runs/Ask Flag").status_code == 202
     assert wait_for(lambda: any(e["message_name"] == "GeneralFlag"
                                 for e in runtime.all_logs("received")))
     sent = next(e for e in runtime.all_logs("sent") if e["message_name"] == "GeneralFlag")
@@ -177,7 +196,7 @@ def test_stop_then_start_reinstalls_event_gen_handlers(gsim, units):
 
     finished = threading.Event()
     runtime.get("DTU").host.runtime.on_run_finished = lambda report: finished.set()
-    assert client.post("/api/units/DTU/runs/Verify Flag Round Trip").status_code == 202
+    assert client.post("/api/units/DTU/runs/Ask Flag").status_code == 202
     assert finished.wait(timeout=5)
 
 
