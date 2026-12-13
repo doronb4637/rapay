@@ -5,6 +5,6 @@
        xsi:noNamespaceSchemaLocation="../../../usecase/eventgen.xsd">
     <Group title="DTU Status">
         <!-- Sent in every heartbeat, so moving it changes the next GeneralFlag. -->
-        <Dropdown  enum="E_Switch" var="DtuSwitchLevel" label="SwitchLevel"/>
+        <Dropdown enum="E_Switch" var="DtuSwitchLevel" label="SwitchLevel"/>
     </Group>
 </Panel>
