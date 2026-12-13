@@ -1,21 +1,8 @@
 """
-One simulated unit's connection, and what each peer on it may say.
+One simulated unit's connection, and what each peer on it may send and receive.
 
-Split in two on purpose:
-
-* `LinkSpec` is the connection parsed and its per-peer message indexes built, with
-  **no sockets and no `Connection` object**. `validate` and `show-routes` need
-  exactly this and must not open a port to answer.
-* `Link` adds the live `Unit`. Only `run` builds one.
-
-`LinkSpec` keeps the parsed `ConnectionConfig` because the `Unit` Protocol exposes
-no `config` at all (`core/connections/base.py:39-63`), and `CompositeUnit` has none
-even privately -- gsim keeps its own record for the same reason. Reading it back off
-a running connection is not an option, so it is held here from the start.
-
-Each peer's message index is built from the `Interface` core's own
-`load_interfaces` gives that link -- the same call a `Connection` makes -- so
-eventgen resolves names against exactly the layouts core will use.
+`LinkSpec` is the parsed config plus each peer's message index, with no sockets
+(enough for `validate` and `show-routes`). `Link` adds the live core `Unit`.
 """
 from __future__ import annotations
 
@@ -107,27 +94,8 @@ class LinkSpec:
 
     """ Internals """
     def _reject_unsupported_protocol(self) -> None:
-        """DDS is refused here, at load, with the reason.
-
-        Every value in a use case is addressed through `Message.to_dict()` and built
-        through `Message.from_dict(...).fill()`. A DDS payload is a typed
-        `@idl.struct` sample, not an IRS `Message`: it has no `_fields_`, no
-        `to_dict`, no `from_dict` and no `fill`, and `Connection._decode`
-        short-circuits for it (`core/connections/base.py:518-519`) so the callback
-        receives the sample itself. DDS also registers no IRS routes at all, so the
-        message-name index would come back empty.
-
-        Left to itself that produces "no message named 'X' ... known: (none
-        registered)" for every step in the file, which reads like a broken structures
-        path rather than an unsupported transport. Say the real thing instead.
-
-        Adding DDS means one adapter behind two functions -- `payloads.build_message`
-        and `arrivals.Arrival.payload` are the only places the IRS shape is assumed,
-        and the enum representation is the part to get right: `to_dict()` yields the
-        member NAME while `dataclasses.asdict()` on an `IntEnum` yields the enum, so
-        an adapter must normalise to names or the same XML would mean two different
-        things on the two transports.
-        """
+        """Refuse DDS at load with the real reason (eventgen/CLAUDE.md 6a). Unrefused,
+        every step would fail as "no message named 'X'", which reads like a bad path."""
         protocol = str(getattr(self.config.protocol, "value", self.config.protocol))
         if protocol.lower() == "dds":
             raise ConfigError(

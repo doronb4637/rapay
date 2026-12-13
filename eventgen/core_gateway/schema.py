@@ -1,21 +1,8 @@
 """
-What a message class actually contains -- the legal set of field paths.
+The legal field paths of a message class.
 
-The loader validates every `match` / `assert` / `set` / payload field name against
-this, which is stronger than the XSD can be: field names are data-dependent, so the
-schema has to permit any element there, and the only thing that knows `GeneralFlag`
-has `Flag` and `value` (and NOT `status`, which every use case in the sample config
-addresses) is the message class itself.
-
-The `isinstance` ladder mirrors `gsim/core_gateway/schema.py`'s `describe_field`,
-including its order: `ArrayField` first, then `BitField`, then `Structure`, then
-`EnumField`, then `Field` -- because `Structure` and `BitField` are both `BaseField`
-subclasses and would swallow the later branches.
-
-**Nothing inside an array is addressable.** A dotted path cannot name one of 35
-elements, and silently taking the first would be a lie the author could not see.
-The array itself is a legal target (comparing a whole list is a meaningful
-question); its contents are not, and `unreachable_because` says so by name.
+The binder checks every field a use case names against this. Nothing inside an
+array is addressable; `unreachable_because` names the array that blocks a path.
 """
 from __future__ import annotations
 
@@ -56,7 +43,7 @@ class Target:
 
 
 def _kind_of(field: BaseField) -> tuple[str, type | None]:
-    """One field object -> (kind, enum class). Ladder order is load-bearing."""
+    """One field object -> (kind, enum class)."""
     if isinstance(field, ArrayField):
         return "array", None
     if isinstance(field, BitField):

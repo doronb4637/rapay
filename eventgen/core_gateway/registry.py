@@ -1,31 +1,9 @@
 """
-A read-only, per-link view of the link's IRS `Interface`: message NAME -> route.
+Message name -> route for one link, built from the link's IRS `Interface`.
 
-This is the file that replaces `OPCODE_MAP.xml`. The hand-written map had already
-drifted from the ICD on every entry (`getGeneralFlag` mapped to `0x0001`, where
-`core/IRS/Structures/Tiful/tiful_to_dtu.py` registers `GetGeneralFlag` at `0x0011`
-and `0x0001` on that unit is really `ArrayOfAreas`), so the name index is DERIVED
-from the link's `Interface` instead -- there is one source of truth for
-`(unitCode, opCode) -> message class`, and it is the structures file.
-
-Two things make this more than a dict comprehension:
-
-**Direction.** Our own unit code and the peer's are different, and a route resolves
-against whichever applies: ours when we SEND, theirs when we RECEIVE
-(`connections/CLAUDE.md` 3). One opcode routinely carries two different messages in
-the two directions -- `GeneralFlag` (unit `0x01`) and `SetGeneralFlag` (unit `0x02`)
-both sit on `0x0012` -- so a single flat index cannot express the link at all.
-`LinkMessages` holds one index per direction.
-
-**Ambiguity.** A name is NOT a unique key even within one unit code:
-`core/IRS/Structures/Test/test_messages.py` registers one class `Text` on 22 routes,
-`(1, 10)` and `(1, 11)` among them. Resolving such a name silently picks whichever
-dict insertion won, so `resolve()` raises and names every candidate opcode, and the
-use case says which it meant with an explicit `opcode=`.
-
-There is no process-wide registry: a structures file describes ONE link, and the
-`Interface` handed in here is the one core's `load_interfaces` builds for that link,
-so eventgen resolves names against exactly the layouts core will parse and send.
+There is one index per direction: what we send (our unit code) and what the peer
+sends (its unit code). A name that matches several opcodes raises until the use
+case picks one with `opcode=`.
 """
 from __future__ import annotations
 

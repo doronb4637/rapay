@@ -1,32 +1,9 @@
 """
-Addressing one field inside a decoded message, and comparing it to a value.
+Read, write and compare one field of a decoded message by dotted path (`Header.Id`).
 
-**Ported from `gsim/core_gateway/fieldpath.py`.** eventgen may not import gsim (that
-would be a new dependency edge in the repo graph), so this is a deliberate second
-copy: a change to one is a change to both. The right long-term home is
-`core/tools/`, which is a `core` change and needs asking first.
-
-Three features ask the same question of the same shape, and this is the one place
-that answers it:
-
-  * a `<Receive>` deciding whether an arrival is the one it is waiting for (`match`)
-  * an `assert` deciding whether the peer honoured the spec
-  * an `<If expression="...">` branching on a value
-
-Paths address the shape `to_dict()` actually produces, which was read out of the
-codec rather than assumed (`core/IRS/fields.py`, `core.py`, `bitfields.py`):
-
-    Field       -> the raw number                      full operator set
-    EnumField   -> the MEMBER NAME string ("ON")       equality only
-    Structure   -> a nested dict                       descend by path
-    BitField    -> a nested dict of its BITS           bits are addressable
-    ArrayField  -> a list                              not addressable, see below
-
-**A path may not cross an array.** `Areas.fr` cannot name one of 35 elements, and
-silently taking the first would be a lie the user could not see -- so `resolve_path`
-refuses to index into a list and returns `ABSENT`. `schema.field_targets` is the
-other half of that rule: it never offers such a path in the first place, so the
-loader can reject one before the engine ever runs.
+Used by `match`, `assert` and `<If>`. Enums compare by member name and allow only
+`==` / `!=`; a path cannot reach inside an array. A copy of
+`gsim/core_gateway/fieldpath.py`: change both.
 """
 from __future__ import annotations
 

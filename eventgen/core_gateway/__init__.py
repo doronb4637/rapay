@@ -1,28 +1,6 @@
 """
-The entire surface area of eventgen's dependency on `core`.
-
-Everything above this package -- `eventgen/usecase/`, `eventgen/engine/`,
-`eventgen/session.py`, `eventgen/__main__.py` -- talks only to the names re-exported
-here and never imports `connections`, `IRS` or `tools` directly. That is what makes
-the isolation grep in `eventgen/CLAUDE.md` meaningful rather than aspirational:
-
-    grep -rn "^from core\\|^import core\\|^from IRS\\|^import IRS" eventgen --include=*.py \\
-        | grep -v core_gateway
-    # must print nothing except eventgen/tests/, which drives core directly on purpose
-
-`bootstrap` is imported first and by every module in here, because it is what puts the
-repo root on `sys.path` so `import core...` resolves at all.
-
-Module responsibilities:
-
-  bootstrap   repo root on sys.path (must precede every `core` import)
-  registry    per-(peer, direction) message NAME -> route; what replaces OPCODE_MAP.xml
-  schema      message class -> the legal field paths, and why an array ends the walk
-  payloads    a <Payload> -> a built IRS message
-  fieldpath   dotted-path resolve/assign, the operator table, the enum rule
-  timing      sleep_until / high_resolution_clock / wall_time
-  link        LinkSpec (parsed, no sockets) and Link (live)
-  dispatch    the ONE handle_on_receive per (peer, opcode)
+The only package in eventgen that imports `core`. The rest of eventgen reaches
+`core` only through this package's modules, and each of them imports `bootstrap` first.
 """
 from . import bootstrap  # noqa: F401  -- must precede every `core` import
 

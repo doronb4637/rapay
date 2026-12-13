@@ -1,34 +1,10 @@
 """
-A `<Payload>` -> a real IRS message, ready to encode.
+Build an encodable IRS message from a `<Payload>`, always via `from_dict(...).fill()`.
 
-**Adapted from `gsim/core_gateway/payloads.py`**, which discovered these rules by
-running the encoder rather than reading it. eventgen may not import gsim, so this
-is a second copy; a change to one is a change to both.
-
-**IRS's own `fill()` owns absence.** Every field nobody set gets its safe default at
-any depth, recursively, from the field objects themselves. What is left here is only
-what IRS neither can nor should decide:
-
-1. **Blanks.** `<Flag value=""/>` is not "unset" to anything in IRS -- it reaches
-   `struct.pack` and raises `required argument is not an integer`. Dropping it lets
-   `fill()` treat the field as absent, which is what the author meant.
-
-2. **Fixed-array size.** A `[Data, 9]` given 3 items is a short frame, and
-   `ArrayField.to_bytes` rejects it outright. Pad and truncate instead.
-
-3. **Counted-array lengths.** `ArrayField.to_bytes` never writes the count and
-   `from_bytes` reads exactly `getattr(instance, count_field)` items, so a
-   disagreement raises nothing on send -- the receiver simply mis-parses. The count
-   is therefore DERIVED from the list, never taken from the XML. It cannot be fixed
-   in IRS: `to_bytes(writer, value)` has no access to the sibling that holds it.
-
-**Always `from_dict(...).fill()`, never the constructor.** Verified against the real
-encoder: `GetGeneralFlag(Flag="ON")` stores the member-NAME string and only fails
-four frames later inside `struct.pack`, while `from_dict({"Flag": "ON"})` resolves it
-to the member. The constructor path looks equivalent and is not.
-
-An enum with no `0` member is left explicitly unset (`None`) rather than guessed at;
-`fill()` produces that and `EnumField.to_bytes` writes it as `0`.
+Before `fill()` gives every unset field its default, this drops blank values, pads
+or truncates fixed arrays to their size, and sets each counted array's length from
+the list. An enum with no `0` member is left `None`. The `_prepare` helpers match
+`gsim/core_gateway/payloads.py`: fix a bug in both.
 """
 from __future__ import annotations
 

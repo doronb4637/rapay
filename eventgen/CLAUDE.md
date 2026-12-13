@@ -80,7 +80,7 @@ eventgen/
     bootstrap.py           repo root on sys.path; imported first by every sibling
     registry.py            per-(peer, direction) message NAME -> route; replaces OPCODE_MAP.xml
     schema.py              message class -> the legal field paths
-    payloads.py            a <Payload> -> a built IRS message
+    payloads.py            a <Payload> -> a built IRS message           [_prepare shared with gsim's]
     fieldpath.py           path resolve/assign, operator table, the enum rule  [copy of gsim's]
     timing.py              sleep_until / high_resolution_clock / wall_time     [GSim imports this one]
     link.py                LinkSpec (parsed, no sockets) and Link (live)
@@ -171,8 +171,10 @@ imports it first with a `# noqa: F401` marker so an import sorter cannot lose th
 
 Exactly one `handle_on_receive` per `(peer, opcode)`, installed for **every** route the peer can send.
 Core drops a message on an unowned route silently — no log, no counter, no exception
-(`core/connections/base.py:434-436`) — so registering eagerly is the only way "the peer sent something
-nothing handles" is visible at all.
+(`core/connections/base.py:434-436`). A host's traffic view (`on_traffic`, GSim's console) sees only
+what the dispatcher receives, and the host cannot add its own callback because a route has one owner,
+so registering eagerly is the only way every message reaches it. A message nothing in eventgen handles
+is normal traffic: it is counted (`unhandled`), not logged.
 
 It is also the only arrangement core permits. A route has one owner: a parked `receive_message()`
 future XOR a standing callback, and only **one** concurrent waiter (`core/connections/_routes.py:85-97`,
@@ -353,12 +355,26 @@ Two additions specific to this package:
 
 `core_gateway/fieldpath.py` is duplicated from `gsim/core_gateway/` because eventgen may not import
 gsim. **A change to one is a change to both.** It holds no state, so two copies in one process are
-harmless.
+harmless. The `_prepare` helpers in `core_gateway/payloads.py` match gsim's the same way (the
+entry functions differ); a bug fixed in one is fixed in both.
 
 `core_gateway/timing.py` is no longer a copy: GSim imports it from here. `high_resolution_clock` holds
 two *process-wide* knobs behind a refcount, and with GSim hosting Event Gen in one process two copies
 would each restore the switch interval the other still needs. Moving it (and `fieldpath.py`) into
 `core/tools/` remains the cleaner home — a `core` change, so it needs asking first.
+
+What `timing.py` works around, measured on Windows:
+
+- `threading.Event.wait` and `asyncio.sleep` round up to the system timer tick (15.6 ms by default):
+  both end in `WaitForSingleObjectEx`. Asking either for 1 ms gives about 15 ms.
+- `time.sleep` uses a high-resolution timer instead, but overshoots by up to ~1.4 ms, so
+  `sleep_until` sleeps most of the way and spins the last couple of milliseconds.
+- The spin yields with `time.sleep(0)`: a bare loop holds the GIL for a whole switch interval and
+  starves core's event-loop thread, which every send goes through.
+- `time.time()` has the same 15.6 ms granularity, so a perfect 1 ms loop logged with it reads as
+  16 ms steps; `wall_time` anchors it to `perf_counter`.
+- `timeBeginPeriod(1)` is system-wide while held, so `high_resolution_clock` is taken only while a
+  fast schedule runs, never for the life of the process.
 
 ### Things worth knowing before changing the engine
 

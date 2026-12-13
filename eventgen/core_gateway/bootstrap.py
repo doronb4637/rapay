@@ -1,16 +1,8 @@
 """
-Put the repo root on `sys.path` so `import core...` resolves, and nothing else.
+Puts the repo root, not `core/`, on `sys.path` so `import core` works.
 
-Modelled on `gsim/core_gateway/bootstrap.py`, and for the same reason: `core` is
-an ordinary package rooted at the REPO ROOT (`core/__init__.py`), and its own
-internal imports are absolute through it (`from core.IRS.irs_parser import ...`).
-So it is the repo root that has to be importable, **not** `core/` itself --
-putting `core/` on the path as well is what gives the process two `IRS` module
-objects, a failure that is silent rather than an ImportError (see
-`core/IRS/_alias.py`).
-
-Every other module in this package imports this one first, with a `# noqa: F401`
-marker, so the ordering cannot be lost to an import sorter.
+Every module in this package imports it first (marked `# noqa: F401`), so an
+import sorter cannot move it below a `core` import.
 """
 
 import sys

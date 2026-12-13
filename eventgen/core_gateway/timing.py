@@ -1,26 +1,9 @@
 """
-Sub-millisecond pacing on Windows, behind two names.
+Precise pacing on Windows, where ordinary waits round up to the 15.6 ms timer tick.
 
-**The one copy in the repo.** GSim imports it from here (gsim -> eventgen is the
-allowed direction) because `high_resolution_clock` holds two PROCESS-wide knobs behind
-a refcount, and GSim hosts Event Gen in one process: two copies would each restore
-the switch interval the other still needs.
-
-This module exists because of one measured fact: **`threading.Event.wait` and
-`asyncio.sleep` cannot go below the Windows system timer tick.** Both end up in
-`WaitForSingleObjectEx`, whose timeout is rounded up to the current tick -- 15.6 ms
-by default. Asking either for 1 ms gets you 15.3 ms and 15.5 ms respectively, and it
-does not matter what you are sleeping between.
-
-`time.sleep` is the stdlib's one exception. Since CPython 3.11 it uses a
-high-resolution waitable timer rather than the tick, so it is unaffected -- but it
-still overshoots by up to ~1.4 ms. `sleep_until` therefore sleeps most of the way
-and closes the last couple of milliseconds with a yielding spin.
-
-The spin yields with `time.sleep(0)` rather than looping on `perf_counter()` alone.
-That is not politeness: a bare Python loop holds the GIL for a whole switch interval
-at a time, which would starve the very thread every send marshals onto -- core's
-event loop thread.
+`sleep_until` waits for an absolute deadline, `high_resolution_clock` raises the
+process's timer precision while held (refcounted), and `wall_time` is a time of day
+at `perf_counter` resolution. GSim imports this copy; there must be only one.
 """
 from __future__ import annotations
 
@@ -54,31 +37,17 @@ _ANCHOR_PERF = time.perf_counter()
 
 
 def wall_time() -> float:
-    """`time.time()`, but with sub-millisecond resolution.
-
-    `time.time()` on Windows is `GetSystemTimeAsFileTime`, whose granularity is the
-    same system timer tick this module is about -- `time.get_clock_info('time')`
-    reports 0.015625 outright. A perfectly paced 1 ms loop logged with it still reads
-    as 16 ms steps, so a timing fix looks like it did nothing. Anchoring one
-    wall-clock reading to `perf_counter` and adding the monotonic delta keeps a real
-    time of day at `perf_counter`'s resolution, and makes consecutive readings
-    monotonic into the bargain -- which raw `time.time()`, being adjustable, is not.
-    """
+    """`time.time()` at `perf_counter` resolution, and monotonic. Plain
+    `time.time()` on Windows moves in 15.6 ms steps."""
     return _ANCHOR_WALL + (time.perf_counter() - _ANCHOR_PERF)
 
 
 def sleep_until(deadline: float, stop: threading.Event | None = None) -> bool:
-    """Block until `time.perf_counter()` reaches `deadline`.
+    """Block until `time.perf_counter()` reaches `deadline`, an ABSOLUTE instant,
+    so a periodic loop's own work never stretches its period.
 
-    `deadline` is an ABSOLUTE instant in `perf_counter` space, not a duration. That
-    is the point: pacing with `sleep(interval)` after the work makes the real period
-    `interval + work`, which at 200 ms of tick and 1 ms of encode is a drift that
-    accumulates. Aiming at successive absolute deadlines absorbs the work instead.
-
-    `stop` makes a long wait cancellable: it is waited on for everything except the
-    last `COARSE_SLACK_SECONDS`, so a 60 s schedule still tears down instantly.
-    Returns True if `stop` was set (the caller should give up).
-    """
+    `stop` is waited on for all but the last `COARSE_SLACK_SECONDS`, so a long wait
+    ends at once when it is set. Returns True if `stop` was set."""
     remaining = deadline - time.perf_counter()
     if stop is not None and remaining > COARSE_SLACK_SECONDS:
         if stop.wait(remaining - COARSE_SLACK_SECONDS):
@@ -89,7 +58,7 @@ def sleep_until(deadline: float, stop: threading.Event | None = None) -> bool:
         time.sleep(remaining - SLEEP_SLACK_SECONDS)
 
     while time.perf_counter() < deadline:
-        time.sleep(0)
+        time.sleep(0)   # yield the GIL: a bare spin starves core's loop thread
 
     return bool(stop is not None and stop.is_set())
 
@@ -140,20 +109,9 @@ _CLOCK = _HighResolutionClock()
 
 @contextmanager
 def high_resolution_clock() -> Iterator[None]:
-    """Raise the process's timing precision for as long as this is held.
-
-    Two knobs, both process-wide, both refcounted so nesting and concurrent holders
-    are safe:
-
-    * `timeBeginPeriod(1)` -- takes the Windows timer tick from 15.6 ms to 1 ms.
-      `sleep_until` does not need it (its spin already beats the tick), but
-      everything else in the process does: core's asyncio timers, the echo watchdog,
-      and every `Event.wait`. It is a SYSTEM setting while held, which is why it is
-      scoped to an actually-running fast schedule rather than taken for the life of
-      the process.
-    * `sys.setswitchinterval(0.001)` -- caps how long another thread can hold the GIL
-      against us. Trades throughput for latency, which is the right way round here.
-    """
+    """While held: the Windows timer tick drops to 1 ms (`timeBeginPeriod(1)`,
+    system-wide) and the GIL switch interval to 1 ms. Refcounted, so nesting and
+    concurrent holders are safe; hold it only while a fast schedule runs."""
     _CLOCK.acquire()
     try:
         yield

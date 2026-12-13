@@ -1,31 +1,11 @@
 """
-The one place inbound messages enter eventgen, and the one rule that orders them.
+Dispatcher: the single entry point for every inbound message.
 
-**Exactly one `handle_on_receive` per `(peer, opcode)`, installed for EVERY route
-the peer can send** -- not only the routes some use case waits for. Core drops a
-message on an unowned route silently: no log, no counter, no exception
-(`core/connections/base.py:434-436`). Registering eagerly is the only way "the peer
-sent something nothing handles" is visible at all.
+It registers one `handle_on_receive` per `(peer, opcode)` for every route a peer
+can send, not only the routes a use case uses.
 
-It is also the only arrangement core permits. A route has one owner -- a parked
-`receive_message()` future XOR a standing callback, never both, and only ONE
-concurrent waiter (`core/connections/_routes.py:85-97`, `:124-134`). Two use cases
-waiting on one message, or a use case waiting on a message that also triggers one,
-would be a `RuntimeError` at registration. So eventgen never calls
-`receive_message`; it owns the callback and fans out itself.
-
-**The precedence rule: a waiting `<Receive>` beats a trigger.** It is settled
-synchronously, here, on the callback thread -- `Inbox.push` evaluates a blocked
-run's `match` predicate inline and reports whether it claimed. By the time the loop
-below finishes, the arrival is either claimed or provably will not be, so the
-decision to instantiate a use case instead rests on a fact rather than on a race
-between a notify and a thread start.
-
-**Nothing here may block.** The callback runs on the loop's default
-`ThreadPoolExecutor`, shared process-wide by every connection in the process
-(`base.py:549`), and `_deliver` creates a task per message with no backpressure
-(`base.py:467`). A scenario step run here would starve every other link. So this
-module pushes, decides, hands off, and returns.
+Each message goes first to a use case waiting for it in a `<Receive>`, and only
+if none takes it, to a use case it triggers.
 """
 from __future__ import annotations
 
@@ -83,13 +63,8 @@ class Dispatcher:
 
     """ Installation -- before unit.start(), once per start """
     def install(self) -> int:
-        """Register one callback per route the peer may send. Returns how many.
-
-        Tracked by its own flag rather than by whether the link is running: a start
-        that fails partway leaves the handlers registered, and re-registering on the
-        retry is refused by core (`route ... already has an on-receive callback`) --
-        which would turn the everyday start-client-before-server flow into an error.
-        """
+        """Register one callback per route each peer may send; returns how many.
+        Calling it again does nothing."""
         if self._installed:
             return 0
         installed = 0
@@ -105,14 +80,8 @@ class Dispatcher:
         return installed
 
     def restore(self, peer_name: str) -> int:
-        """Re-register the callbacks core dropped for one peer; returns how many.
-
-        An echo timeout makes core forget a peer's receive callbacks
-        (`RouteTable.drop_unit`) while keeping its on-connect callback, so the
-        runtime calls this when the peer comes back. A route whose callback is still
-        registered is left alone: replacing it would open a gap in which an arriving
-        message has no owner and core drops it without a word.
-        """
+        """Re-register the callbacks core dropped for a peer after an echo timeout;
+        returns how many. Routes still registered are skipped."""
         if not self._installed:
             return 0
         peer = self.link.peers[peer_name]
@@ -140,23 +109,18 @@ class Dispatcher:
         self._installed = False
 
     def _callback_for(self, peer: Peer, route: Route) -> Callable[[object], None]:
-        """Core's callback signature is `callback(message)` with no route context
-        (`_routes.py:32`), so the peer and opcode are closed over per registration.
-        This closure is the only place the peer's configured NAME is available."""
+        """The callback for one route. Core passes only the message, so the peer
+        and route are bound here. Core logs anything it raises, with peer and opcode."""
         def on_message(message: object) -> None:
-            try:
-                arrival = self.deliver(peer, route, message)
-                if self.observer is not None:
-                    self.observer(arrival, route)
-            except Exception:
-                # An exception here would be logged and swallowed by core anyway
-                # (`base.py:552-555`); log it where the context still exists.
-                logger.exception("%s: dispatch failed for %s", peer.name, route)
+            arrival = self.deliver(peer, route, message)
+            if self.observer is not None:
+                self.observer(arrival, route)
         return on_message
 
     """ Delivery """
     def deliver(self, peer: Peer, route: Route, message: object) -> Arrival:
-        """One inbound message: offer to waiters, else trigger, else count it."""
+        """Route one received message: a waiting `<Receive>` first, else a trigger,
+        else count it as unhandled."""
         arrival = Arrival(seq=next_seq(), peer=peer.name, op_code=route.op_code,
                           message=message, received_at=time.perf_counter(),
                           name=route.name)
@@ -174,25 +138,26 @@ class Dispatcher:
                 self.triggered += 1
                 return arrival
 
-        # 3. Neither. Core would have dropped this without a word; say so instead.
+        # 3. Neither: normal for traffic only a host (GSim) shows, so count, don't log.
         self.unhandled += 1
-        logger.warning("%s: nothing handles %s -- no <Receive> waiting and no "
-                       "<Trigger> declared", self.link.unit_name, arrival)
         return arrival
 
     """ Waiter registry -- mutated by run threads, read by the callback thread """
     def register(self, peer_name: str, op_code: int, inbox: Inbox) -> None:
+        """Add a run's inbox to the waiters on `(peer, opcode)`."""
         with self._lock:
             self._inboxes[(peer_name, op_code)].append(inbox)
 
     def unregister(self, peer_name: str, op_code: int, inbox: Inbox) -> None:
+        """Remove a run's inbox from the waiters on `(peer, opcode)`."""
         with self._lock:
             waiting = self._inboxes.get((peer_name, op_code))
             if waiting and inbox in waiting:
                 waiting.remove(inbox)
 
     def _waiting(self, peer_name: str, op_code: int) -> list[Inbox]:
-        """A snapshot: a run may register or retire while we are iterating."""
+        """A copy of the inboxes waiting on `(peer, opcode)`, so the caller can loop
+        over it without the lock."""
         with self._lock:
             return list(self._inboxes.get((peer_name, op_code), ()))
 
