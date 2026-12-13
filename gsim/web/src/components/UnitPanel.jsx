@@ -19,6 +19,7 @@
  *   subscribe       (listener) => unsubscribe; receives every `unit.*` event
  *   refreshKey      bumped by App on a WebSocket reconnect, to re-read the panel
  *   onError         (message) => void, for the toast
+ *   fill            take the remaining height (when the Links panel is folded)
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -30,7 +31,7 @@ import { formatTime } from '../lib/format';
 
 const RUNS_SHOWN = 20;
 
-export default function UnitPanel({ connectionName, subscribe, refreshKey, onError }) {
+export default function UnitPanel({ connectionName, subscribe, refreshKey, onError, fill }) {
   const [view, setView] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [starting, setStarting] = useState(() => new Set());
@@ -105,7 +106,10 @@ export default function UnitPanel({ connectionName, subscribe, refreshKey, onErr
 
   const runs = view.runs.slice(-RUNS_SHOWN).reverse();
   return (
-    <Panel className="max-h-[60%] shrink-0 overflow-y-auto overflow-x-hidden">
+    <Panel
+      // Capped so the Links panel below keeps room; it takes the rest once Links is folded.
+      className={cx(fill ? 'min-h-0 flex-1' : 'max-h-[60%] shrink-0', 'overflow-y-auto overflow-x-hidden')}
+    >
       <PanelHeader title="Unit" icon={Gauge} rank="workspace">
         <span className="truncate font-mono text-meta text-slate-500" title={view.unit_dir}>
           {view.panel.source}

@@ -61,13 +61,14 @@ const HEADER_RANKS = {
   workspace: 'text-body text-slate-200',
 };
 
-export function PanelHeader({ title, icon: Icon, count, children, className, rank = 'rail' }) {
+export function PanelHeader({ title, icon: Icon, count, children, className, rank = 'rail', ...rest }) {
   return (
     <header
       className={cx(
         'flex h-9 shrink-0 items-center gap-2 border-b border-slate-800 px-3',
         className,
       )}
+      {...rest}
     >
       {Icon && <Icon size={14} className={rank === 'workspace' ? 'text-slate-400' : 'text-slate-500'} />}
       <h2 className={cx('font-semibold', HEADER_RANKS[rank])}>

@@ -164,6 +164,11 @@ export default function App() {
   const [consoleWidth, setConsoleWidth] = useState(() =>
     clamp(readPref('console.width', CONSOLE.initial), CONSOLE.min, CONSOLE.max));
   const [showDeltas, setShowDeltas] = useState(() => readPref('console.deltas', false));
+  const [linksFolded, setLinksFolded] = useState(() => readPref('links.folded', false));
+  const toggleLinks = () => {
+    writePref('links.folded', !linksFolded);
+    setLinksFolded(!linksFolded);
+  };
   const [sessionFile, setSessionFile] = useState(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
@@ -655,12 +660,15 @@ export default function App() {
                 subscribe={subscribeUnit}
                 refreshKey={`${unitRefresh}:${selected.unit_dir}:${selected.running}`}
                 onError={notify}
+                fill={linksFolded}
               />
             )}
             <LinkOverview
               connection={selected}
               sent={sent}
               received={received}
+              folded={linksFolded}
+              onToggleFolded={toggleLinks}
               onPickPeer={(peerName) => {
                 setDestination(peerName);
                 setSelection(null);

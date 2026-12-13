@@ -17,8 +17,8 @@
  * the kind of number that is worse than no number.
  */
 import React from 'react';
-import { Cable, Radio, Share2 } from 'lucide-react';
-import { Badge, EmptyState, Panel, PanelHeader, StatusDot, cx, sideLabel } from './ui';
+import { Cable, ChevronDown, ChevronUp, Radio, Share2 } from 'lucide-react';
+import { Badge, EmptyState, IconButton, Panel, PanelHeader, StatusDot, cx, sideLabel } from './ui';
 import { formatTime, hex, hexTitle } from '../lib/format';
 
 /** The most recent entry involving one peer, in one direction. Entries are
@@ -49,15 +49,39 @@ function shortModule(name) {
   return parts.slice(-2).join('.');
 }
 
-export default function LinkOverview({ connection, sent, received, onPickPeer }) {
+/** The header, which folds the panel to itself on double-click or its chevron;
+ *  folded, the space goes to the Unit panel above. */
+function LinksHeader({ folded, onToggleFolded, children }) {
+  return (
+    <PanelHeader
+      title="Links"
+      icon={Share2}
+      rank="workspace"
+      className="cursor-default select-none"
+      onDoubleClick={(event) => !event.target.closest('button') && onToggleFolded()}
+    >
+      {children}
+      <IconButton
+        icon={folded ? ChevronUp : ChevronDown}
+        title={folded ? 'Maximize links' : 'Minimize links'}
+        onClick={onToggleFolded}
+      />
+    </PanelHeader>
+  );
+}
+
+export default function LinkOverview({ connection, sent, received, onPickPeer, folded, onToggleFolded }) {
+  const panelClass = folded ? 'min-w-0 shrink-0' : 'min-w-0 flex-1';
   if (!connection) {
     return (
-      <Panel className="min-w-0 flex-1">
-        <PanelHeader title="Links" icon={Share2} rank="workspace" />
-        <EmptyState icon={Cable}>
-          Select a connection to see its links, or create one with + in the
-          Connections panel.
-        </EmptyState>
+      <Panel className={panelClass}>
+        <LinksHeader folded={folded} onToggleFolded={onToggleFolded} />
+        {!folded && (
+          <EmptyState icon={Cable}>
+            Select a connection to see its links, or create one with + in the
+            Connections panel.
+          </EmptyState>
+        )}
       </Panel>
     );
   }
@@ -73,14 +97,14 @@ export default function LinkOverview({ connection, sent, received, onPickPeer })
   const waitingForPeer = connection.running && activeUnits.length === 0;
 
   return (
-    <Panel className="min-w-0 flex-1">
-      <PanelHeader title="Links" icon={Share2} rank="workspace">
+    <Panel className={panelClass}>
+      <LinksHeader folded={folded} onToggleFolded={onToggleFolded}>
         <Badge tone={on ? 'emerald' : 'slate'}>
           {connection.connecting ? 'connecting' : connection.running ? 'running' : 'stopped'}
         </Badge>
-      </PanelHeader>
+      </LinksHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className={cx('min-h-0 flex-1 overflow-y-auto p-3', folded && 'hidden')}>
         <div className="mx-auto flex max-w-3xl flex-col gap-2.5">
           {/* Who we are on the wire. */}
           <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
