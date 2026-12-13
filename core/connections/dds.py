@@ -338,10 +338,10 @@ class DdsConnection(Connection):
         # A match change that flips no unit must still wake `wait_for_subscribers`.
         self._notify_state_change()
 
-    def wait_for_subscribers(self, topics: Iterable[Any], timeout: float | int | None = None) -> bool:
+    def wait_for_subscribers(self, topics: Iterable[Any], timeout: float | int | None = None) -> None:
         """
         Block until every topic in `topics` has at least one remote subscriber
-        matched to this unit's DataWriter. Raises 'TimeOutError' on timeout.
+        matched to this unit's DataWriter. Raises `TimeoutError` on timeout.
 
         Raises `ValueError` for a topic this unit does not publish, `TypeError`
         for an int selector.
