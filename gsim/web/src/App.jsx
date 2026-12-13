@@ -14,7 +14,7 @@
  * the moment they land.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Moon, Sun, Timer, Upload } from 'lucide-react';
+import { Download, FolderCog, Moon, Sun, Timer, Upload } from 'lucide-react';
 import { api, openEventStream } from './api';
 import { buildSessionExport, parseSessionImport } from './lib/sessionFile';
 import { applyTheme, initialTheme } from './lib/theme';
@@ -489,6 +489,9 @@ export default function App() {
         <Button icon={Upload} title="Load connections from a file" onClick={handleLoadConfigClick}>
           Load
         </Button>
+        <Button icon={FolderCog} title="Add a unit folder run by Event Gen" onClick={() => setUnitModal({})}>
+          Event Generation
+        </Button>
 
         {/* The session file, and how many behaviours are sending right now. */}
         <div className="mx-2 flex min-w-0 flex-1 items-baseline gap-3 overflow-hidden">
@@ -559,9 +562,13 @@ export default function App() {
             className="max-h-[60%] border-b border-slate-800"
             connections={connections}
             selectedName={selectedName}
-            onSelect={setSelectedName}
+            onSelect={(name) => {
+              // Re-clicking the selected row must still return to its overview (and UnitPanel).
+              setSelectedName(name);
+              setSelectedLog(null);
+              setSelection(null);
+            }}
             onCreate={() => setModal({})}
-            onCreateUnit={() => setUnitModal({})}
             onEdit={(connection) => (connection.unit_dir ? setUnitModal(connection) : setModal(connection))}
             onDelete={setPendingDelete}
             onToggle={(connection) =>

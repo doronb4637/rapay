@@ -6,8 +6,9 @@
     <!-- Enum keys are member NAMES because `Message.to_dict()` spells them that
          way; a numeric key here would never compare equal to anything off the wire. -->
     <Variable name="flagStatus" type="dict">
-        <Pair key="OFF"          value="0"/>
-        <Pair key="INITIALIZING" value="1"/>
-        <Pair key="ON"           value="2"/>
+        <Pair key="A"          value="0"/>
+        <Pair key="B"          value="0"/>
+        <Pair key="C"          value="0"/>
+        <Pair key="D"          value="0"/>
     </Variable>
 </GlobalRegistry>
