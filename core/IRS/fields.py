@@ -52,7 +52,10 @@ class EnumField(BaseField):
         offset = reader.offset
         reader.offset = offset + packer.size
         value = packer.unpack_from(reader.data, offset)[0]
-        member = self.enum_class(value)
+        if issubclass(self.enum_class, Flag):
+            return self.enum_class(value)   # any OR of members, which no lookup table holds
+        # Much faster than enum_class(value), and leaves 0 / undefined to the lines below.
+        member = self.enum_class._value2member_map_.get(value)
         if member is not None:
             return member
         if value == 0:
