@@ -1,6 +1,6 @@
 from IRS import BinaryReader, EnumField
 from IRS.buffers import BinaryWriter
-from Structures.Tiful.tiful_to_dtu import E_doron, E_doron2
+from Structures.Tiful.tiful_to_dtu import E_doron
 
 
 def test_flag():
@@ -17,8 +17,8 @@ def test_flag():
 
 
 def test_flag2():
-    helper = EnumField(E_doron2)
+    helper = EnumField(E_doron)
     reader = BinaryReader(b'\x08')
-    assert E_doron2.n == helper.from_bytes(reader)
+    assert E_doron.n == helper.from_bytes(reader)
 
 

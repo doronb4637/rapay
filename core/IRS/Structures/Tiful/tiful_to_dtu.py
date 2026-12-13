@@ -3,15 +3,18 @@ from enum import IntEnum, IntFlag
 
 from dataclasses import dataclass
 
+from IRS import Definition
+
 #: 0x03 (MFD) has no layouts of its own: it speaks 0x02's (DTU's) IRS.
 PAIRS = {0x03: 0x02}
 
 """ Data Types """
 @baseType(1)
 class E_Flag(IntEnum):
-    OFF = 0x00
-    INITIALIZING = 0x01
-    ON = 0x02
+    A = 0x00
+    B = 0x01
+    C = 0x02
+    D = 0x04
 
 
 @baseType(1)
@@ -28,6 +31,22 @@ class E_Mode(IntEnum):
 
 
 @baseType(1)
+class E_Switch(IntEnum):
+    OFF = 0x00
+    INITIALIZING = 0x01
+    READY = 0x02
+    SCAN = 0x03
+
+
+@baseType(1)
+class E_State(IntEnum):
+    OFF = 0x00
+    MAINTENANCE = 0x01
+    BATTLE = 0x02
+    SPECIAL = 0x03
+
+
+@baseType(1)
 class S_Area(BitField):
     fr: E_Mode = 2
     fl: E_Mode = 2
@@ -40,18 +59,6 @@ class E_doron(IntFlag):
     o = 0x0002
     r = 0x0004
     n = 0x0008
-
-@baseType(1)
-class E_doron2(IntEnum):
-    d = 0x0001
-    o = 0x0002
-    r = 0x0004
-    n = 0x0008
-
-class Data(Structure):
-    num1: int = Byte
-    value: int = Byte
-    array: tuple[int] = [Byte, 9]
 
 
 """ Tiful Messages"""
@@ -67,9 +74,9 @@ class ArrayOfAreas(Message):
     Areas: list[S_Area] = [S_Area, "Len"]
 
 
-@Definition(unitCode=0x01, opCode=0x0200)
-class StructMessage(Message):
-    datas: tuple[Data] = [Data, 9]
+@Definition(unitCode=0x01, opCode=0x0036)
+class ChangeDTUState(Message):
+    requestedState: E_State
 
 
 """ DTU Messages """
@@ -82,3 +89,9 @@ class GetGeneralFlag(Message):
 class SetGeneralFlag(Message):
     Flag: E_Flag
     value: int = Byte
+
+
+@Definition(unitCode=0x02, opCode=0x3600)
+class DtuStatus(Message):
+    switchStatus: E_Switch
+    state: E_State

@@ -22,7 +22,7 @@
     <Sequence>
         <Log text="link up, starting 200ms heartbeat"/>
 
-        <Send message="GeneralFlag" periodic="200">
+        <Send message="GeneralFlag" periodic="1000">
             <Payload>
                 <Flag  value="OFF"/>
                 <value value="global.unitStatus"/>

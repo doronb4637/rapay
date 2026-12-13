@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <GlobalRegistry>
-    <Variable name="targetFlag"   type="enum" enum="E_Flag" value="ON"/>
+    <Variable name="targetFlag"   type="enum" enum="E_Flag"/>
     <Variable name="lastSeen"     type="int"/>
+    <Variable name="DtuSwitchLevel"   type="enum" enum="E_Switch" value="OFF"/>
+    <Variable name="DtuState"   type="enum" enum="E_State" value="OFF"/>
 </GlobalRegistry>

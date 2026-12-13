@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<UseCase name="Verify Flag Round Trip">
+    <Trigger onConnect="True"/>
+
+    <Sequence>
+        <Log text="Sending status every 400 ms."/>
+
+        <Send message="DtuStatus" periodic="400">
+            <Payload>
+                <switchStatus  value="global.DtuSwitchLevel"/>
+                <state value="global.DtuState"/>
+            </Payload>
+        </Send>
+    </Sequence>
+</UseCase>

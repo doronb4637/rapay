@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- How GSim draws DTU's state. Every control names a GlobalRegistry.xml variable;
+     without this file GSim draws a default control per variable instead. -->
+<Panel xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="../../../usecase/eventgen.xsd">
+    <Group title="DTU Status">
+        <!-- Sent in every heartbeat, so moving it changes the next GeneralFlag. -->
+        <Dropdown  enum="E_Switch" var="DtuSwitchLevel" label="SwitchLevel"/>
+    </Group>
+</Panel>
