@@ -61,6 +61,16 @@ class E_doron(IntFlag):
     n = 0x0008
 
 
+@baseType(1)
+class E_RAM(IntFlag):
+    NO_PC = 0        # b0000
+    FR_PC = 0x01     # b0001
+    FL_PC = 0x02     # b0010
+    BR_PC = 0x04     # b0100
+    BL_PC = 0x08     # b1000
+    ALL_PC = 0x015   # b1111
+
+
 """ Tiful Messages"""
 @Definition(unitCode=0x01, opCode=0x0012)
 class GeneralFlag(Message):
@@ -95,3 +105,9 @@ class SetGeneralFlag(Message):
 class DtuStatus(Message):
     switchStatus: E_Switch
     state: E_State
+    ram: E_RAM
+
+
+@Definition(unitCode=0x02, opCode=0x3600)
+class DtuVersion(Message):
+    ver: [Byte] = [Byte, 9]

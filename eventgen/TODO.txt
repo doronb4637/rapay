@@ -1,0 +1,4 @@
+1. change <Variable> of type list to array with base type and static length.
+2. Scheme shows enum attribute in <Dropdown> as red.
+3. Add Special FlagEnum show.
+4. add DDS to eventGen.
