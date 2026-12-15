@@ -170,6 +170,22 @@ field at its ICD default, and a panel's `<Struct>` control edits it field by fie
 `<Payload value="global.detection"/>` sends it as the whole message; field elements inside the
 `<Payload>` still override single fields. Its fields read as `global.detection.source.North`.
 
+A panel can be held to a narrower range than the field's type allows. `min=`/`max=` go on an
+`int` or `float` variable; a struct variable takes one `<Limit>` per number field, by its dotted
+path:
+
+```xml
+<Variable name="azimuth"   type="float" value="0" min="0" max="360"/>
+<Variable name="detection" type="struct" struct="Detection">
+    <Limit field="distance"     min="0" max="10000"/>
+    <Limit field="source.North" min="0" max="10000"/>
+</Variable>
+```
+
+Either bound may be left out. GSim shows the range next to the box and refuses a value outside it;
+`validate` checks that each `<Limit>` names a number field and that a starting value fits. A use
+case's own `<Set>` is not limited.
+
 ## Editor support
 
 Point your editor at the schema for autocomplete and inline errors while typing:

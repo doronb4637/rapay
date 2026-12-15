@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from eventgen.errors import ConfigErrors
+from eventgen.errors import ConfigError, ConfigErrors
 from eventgen.session import build_runtime, load_unit
 
 from core.connections import ConnectionManager
@@ -111,8 +111,19 @@ def test_an_enum_variable_gets_its_icd_members_as_choices(tmp_path):
 
     assert unit.globals.choices == {"flag": ("OFF", "INITIALIZING", "ON")}
     assert [panel.name for panel in unit.panels] == ["State"]
-    assert [(c.var, c.kind, c.choices) for c in unit.panels[0].groups[0].controls] == [
+    assert [(c.var, c.kind, c.choices) for c in unit.panels[0].rows[0][0].controls] == [
         ("mode", "Number", ()), ("flag", "Dropdown", ("OFF", "INITIALIZING", "ON"))]
+
+
+def test_a_variable_declared_twice_is_refused(tmp_path):
+    registry = """
+<GlobalRegistry>
+    <Variable name="mode" type="int" value="0"/>
+    <Variable name="mode" type="int" value="1"/>
+</GlobalRegistry>
+"""
+    with pytest.raises(ConfigError, match="declared more than once: mode"):
+        load_unit(write_unit(tmp_path, registry=registry), "Tiful")
 
 
 def test_enum_faults_in_the_registry_are_all_reported(tmp_path):
@@ -190,7 +201,7 @@ def test_a_struct_variable_starts_at_its_icd_defaults_and_draws_its_fields(tmp_p
 
     assert unit.globals.get("flag") == {"Flag": "OFF", "value": 0}
     assert unit.globals.get("data") == {"num1": 0, "value": 0, "array": [0] * 9}
-    controls = unit.panels[0].groups[0].controls
+    controls = unit.panels[0].rows[0][0].controls
     flag, data = controls[1], controls[2]
     assert (flag.kind, [(f.name, f.kind, f.choices) for f in flag.fields]) == (
         "Struct", [("Flag", "enum", ("OFF", "INITIALIZING", "ON")), ("value", "int", ())])
@@ -227,6 +238,53 @@ def test_struct_faults_in_the_registry_are_all_reported(tmp_path):
     assert 'global.mode: struct= only applies to type="struct", not int' in messages
     assert "global.noName: a struct variable must name its ICD struct or message" in messages
     assert "global.unknown: no struct or message named 'S_Nope'" in messages
+
+
+""" min= / max= and <Limit> bound what a panel may write """
+LIMITED_REGISTRY = """
+<GlobalRegistry>
+    <Variable name="mode" type="int" value="5" min="0" max="10"/>
+    <Variable name="flag" type="struct" struct="GeneralFlag">
+        <Limit field="value" max="100"/>
+    </Variable>
+</GlobalRegistry>
+"""
+
+
+def test_a_write_outside_its_limits_is_refused(tmp_path):
+    registry = load_unit(write_unit(tmp_path, registry=LIMITED_REGISTRY), "Tiful").globals
+
+    registry.set_external("mode", 10)
+    registry.set_external("flag", {"value": 100})
+    with pytest.raises(ValueError, match=r"global.mode: 11 is outside 0..10"):
+        registry.set_external("mode", 11)
+    with pytest.raises(ValueError, match=r"global.flag.value: 101 is outside ..100"):
+        registry.set_external("flag", {"value": 101})
+    assert (registry.get("mode"), registry.get("flag")["value"]) == (10, 100)
+
+
+def test_limit_faults_in_the_registry_are_all_reported(tmp_path):
+    registry = """
+<GlobalRegistry>
+    <Variable name="mode"  type="int" value="20" min="0" max="10"/>
+    <Variable name="order" type="int" min="5" max="1"/>
+    <Variable name="text"  type="string" max="3"/>
+    <Variable name="whole" type="int"><Limit field="x" max="1"/></Variable>
+    <Variable name="flag"  type="struct" struct="GeneralFlag">
+        <Limit field="Flag" max="1"/>
+    </Variable>
+</GlobalRegistry>
+"""
+    with pytest.raises(ConfigErrors) as caught:
+        load_unit(write_unit(tmp_path, registry=registry), "Tiful")
+
+    messages = "\n".join(str(error) for error in caught.value.errors)
+    assert "global.mode: the starting value 20 is outside its min= and max=" in messages
+    assert "global.order: min=5 is above max=1" in messages
+    assert "global.text: min= and max= only apply to an int or float variable" in messages
+    assert "global.whole: <Limit> only applies to a struct variable, not int" in messages
+    assert ("global.flag: <Limit field='Flag'> is not a number field of GeneralFlag "
+            "-- has value") in messages
 
 
 def test_a_payload_value_sends_a_whole_struct_global_under_its_fields(tmp_path, monkeypatch):

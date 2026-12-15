@@ -4,8 +4,14 @@
     <Variable name="lastSeen"     type="int"/>
     <Variable name="DtuSwitchLevel"   type="enum" enum="E_Switch" value="OFF"/>
     <Variable name="DtuState"   type="enum" enum="E_State" value="OFF"/>
-    <Variable name="DtuState"   type="enum" enum="E_State" value="OFF"/>
 
-    <!-- The whole Detection message, filled from the Detections panel and sent by SendDetection.xml. -->
-    <Variable name="detection"    type="struct" struct="Detection"/>
+    <!-- The whole Detection message, filled from the Detections panel and sent by SendDetection.xml;
+         each <Limit> is what the panel may write to one of its integers. -->
+    <Variable name="detection"    type="struct" struct="Detection">
+        <Limit field="source.North"    min="0" max="10000"/>
+        <Limit field="source.East"     min="0" max="10000"/>
+        <Limit field="source.Altitude" min="0" max="10000"/>
+        <Limit field="distance"        min="0" max="10000"/>
+        <Limit field="seniority"       min="0" max="10000"/>
+    </Variable>
 </GlobalRegistry>

@@ -323,7 +323,12 @@ attributes, one listener each, because there is one host.
   the unit's structures modules (`schema.find_enums`) and fills `registry.choices`. Those choices
   check the starting value, `<Set>` literals (binder) and `set_external`, and are the dropdown's
   options. Values are member NAMES throughout, because that is how `to_dict()` spells an enum.
-- `UnitConfig.panels` is `Panels/*.xml` checked against the registry, or `panel.default_panels`.
+- `UnitConfig.panels` is `Panels/*.xml` checked against the registry and the manual use cases
+  (`<UseCase>` buttons), or `panel.default_panels`. A panel is rows of groups. GSim adds its own last
+  tab, `panel.USE_CASES_TAB`, so that name is reserved.
+- **Limits are on the variable** (`min=`/`max=`, or `<Limit field=...>` on a struct), kept in
+  `registry.limits` by dotted path. Only `set_external` enforces them; a use case's `<Set>` is not
+  limited. Panels copy them onto `Control.minimum/maximum` and each struct `FormField`.
 - **A `struct` global names its ICD struct or message** (`struct="Detection"`);
   `session._resolve_structs` stores a `schema.StructLayout` in `registry.structs`. Its value is a
   `to_dict()`; `set_external` builds, fills and encodes every write through IRS before storing it.

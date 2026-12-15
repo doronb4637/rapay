@@ -84,13 +84,7 @@ def load_unit(config_root: Path, unit_name: str) -> UnitConfig:
 
     errors: list[ConfigError] = _resolve_enums(unit.globals, spec)
     errors.extend(_resolve_structs(unit.globals, spec))
-    try:
-        unit.panels = (load_panels(root / PANELS_DIR, unit.globals)
-                       if (root / PANELS_DIR).is_dir() else default_panels(unit.globals))
-    except ConfigErrors as bad_panel:
-        errors.extend(bad_panel.errors)
-    except ConfigError as bad_panel:
-        errors.append(bad_panel)
+    errors.extend(_check_limits(unit.globals, spec))
 
     peer_dirs = [child for child in sorted(root.iterdir())
                  if child.is_dir() and child.name != PANELS_DIR]
@@ -121,6 +115,15 @@ def load_unit(config_root: Path, unit_name: str) -> UnitConfig:
             except ConfigError as bad:
                 errors.append(bad)
         errors.extend(binder.errors)
+
+    manual = tuple(use_case.name for use_case in unit.use_cases if use_case.trigger.manual)
+    try:
+        unit.panels = (load_panels(root / PANELS_DIR, unit.globals, manual)
+                       if (root / PANELS_DIR).is_dir() else default_panels(unit.globals))
+    except ConfigErrors as bad_panel:
+        errors.extend(bad_panel.errors)
+    except ConfigError as bad_panel:
+        errors.append(bad_panel)
 
     if errors:
         raise ConfigErrors(errors)
@@ -193,6 +196,55 @@ def _resolve_structs(registry: GlobalRegistry, spec: LinkSpec) -> list[ConfigErr
         registry.structs[name] = layout
         registry.set(name, layout.default())
     return errors
+
+
+def _check_limits(registry: GlobalRegistry, spec: LinkSpec) -> list[ConfigError]:
+    """Every `min=`/`max=` and `<Limit>` names a number, with min not above max.
+
+    `min=`/`max=` go on an `int` or `float` variable, whose starting value must fit;
+    a `<Limit field=...>` on a `struct` variable, naming one of its numeric fields.
+    """
+    errors: list[ConfigError] = []
+    source = f"{spec.unit_name}/{REGISTRY_FILE}"
+    for path, (low, high) in registry.limits.items():
+        name, _, field_path = path.partition(".")
+        declared = registry.types[name]
+        if low is not None and high is not None and low > high:
+            errors.append(ConfigError(f"global.{path}: min={low:g} is above max={high:g}",
+                                      source))
+        if not field_path:
+            if declared not in ("int", "float"):
+                errors.append(ConfigError(f"global.{name}: min= and max= only apply to an "
+                                          f"int or float variable, not {declared}", source))
+                continue
+            start = registry.get(name)
+            if start is not UNSET and ((low is not None and start < low)
+                                       or (high is not None and start > high)):
+                errors.append(ConfigError(f"global.{name}: the starting value {start} is "
+                                          f"outside its min= and max=", source))
+            continue
+        if declared != "struct":
+            errors.append(ConfigError(f"global.{name}: <Limit> only applies to a struct "
+                                      f"variable, not {declared} -- use min= and max=", source))
+            continue
+        layout = registry.structs.get(name)
+        if layout is None:
+            continue  # its struct= did not resolve, already reported
+        numeric = list(_numeric_paths(layout.fields))
+        if field_path not in numeric:
+            errors.append(ConfigError(f"global.{name}: <Limit field={field_path!r}> is not "
+                                      f"a number field of {registry.struct_names[name]} -- "
+                                      f"has {', '.join(numeric) or '(none)'}", source))
+    return errors
+
+
+def _numeric_paths(fields, prefix: str = ""):
+    """The dotted path of every int or float field, nested structs included."""
+    for field in fields:
+        if field.kind == "struct":
+            yield from _numeric_paths(field.fields, f"{prefix}{field.name}.")
+        elif field.kind in ("int", "float"):
+            yield f"{prefix}{field.name}"
 
 
 def build_runtime(unit: UnitConfig, manager, connection_name: str | None = None) -> LinkRuntime:

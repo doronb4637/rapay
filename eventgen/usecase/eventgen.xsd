@@ -157,10 +157,19 @@
         <xs:attribute name="repr" type="xs:string"/>
     </xs:complexType>
 
+    <!-- GlobalRegistry.xml only: the range a panel may write to one number field
+         of a struct variable, e.g. <Limit field="source.North" min="0" max="10000"/>. -->
+    <xs:complexType name="Limit">
+        <xs:attribute name="field" type="xs:string" use="required"/>
+        <xs:attribute name="min" type="xs:decimal"/>
+        <xs:attribute name="max" type="xs:decimal"/>
+    </xs:complexType>
+
     <xs:complexType name="Variable">
         <xs:choice minOccurs="0" maxOccurs="unbounded">
             <xs:element name="Pair" type="Entry"/>
             <xs:element name="Item" type="Entry"/>
+            <xs:element name="Limit" type="Limit"/>
         </xs:choice>
         <xs:attribute name="name" type="xs:string" use="required"/>
         <xs:attribute name="type" type="VariableType"/>
@@ -177,6 +186,10 @@
         <!-- GlobalRegistry.xml only, and required there for type="struct": the ICD
              struct or message it holds, drawn field by field by a <Struct> control. -->
         <xs:attribute name="struct" type="xs:string"/>
+        <!-- GlobalRegistry.xml only, for type="int" or "float": the range a panel may
+             write. Use cases' own <Set> is not limited. -->
+        <xs:attribute name="min" type="xs:decimal"/>
+        <xs:attribute name="max" type="xs:decimal"/>
     </xs:complexType>
 
     <xs:complexType name="VariablesDefinition">
@@ -223,8 +236,9 @@
     <xs:complexType name="Slider">
         <xs:complexContent>
             <xs:extension base="Control">
-                <xs:attribute name="min" type="xs:decimal" use="required"/>
-                <xs:attribute name="max" type="xs:decimal" use="required"/>
+                <!-- Default to the variable's own min= / max=. -->
+                <xs:attribute name="min" type="xs:decimal"/>
+                <xs:attribute name="max" type="xs:decimal"/>
                 <xs:attribute name="step" type="xs:decimal"/>
                 <xs:attribute name="units" type="xs:string"/>
             </xs:extension>
@@ -239,6 +253,12 @@
         </xs:complexContent>
     </xs:complexType>
 
+    <!-- A button starting a manual use case (<Trigger manual="true"/>) by its name. -->
+    <xs:complexType name="UseCaseButton">
+        <xs:attribute name="name" type="xs:string" use="required"/>
+        <xs:attribute name="label" type="xs:string"/>
+    </xs:complexType>
+
     <xs:complexType name="Group">
         <xs:choice minOccurs="0" maxOccurs="unbounded">
             <xs:element name="Dropdown" type="Control"/>        <!-- enum -->
@@ -248,16 +268,25 @@
             <xs:element name="Text" type="Control"/>            <!-- string -->
             <xs:element name="Struct" type="Control"/>          <!-- struct -->
             <xs:element name="Readout" type="NumberControl"/>   <!-- any; read-only -->
+            <xs:element name="UseCase" type="UseCaseButton"/>   <!-- a manual use case -->
         </xs:choice>
         <xs:attribute name="title" type="xs:string"/>
     </xs:complexType>
 
     <xs:element name="Panel">
         <xs:complexType>
-            <xs:sequence>
-                <xs:element name="Group" type="Group" minOccurs="0" maxOccurs="unbounded"/>
-            </xs:sequence>
-            <!-- The panel's tab title, unique per unit. -->
+            <!-- A Group is full width; the Groups of a Row sit side by side. -->
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="Group" type="Group"/>
+                <xs:element name="Row">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="Group" type="Group" maxOccurs="unbounded"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:choice>
+            <!-- The panel's tab title, unique per unit; "Use Cases" is GSim's own last tab. -->
             <xs:attribute name="name" type="xs:string" use="required"/>
             <!-- Tab position; unordered panels come last, by file name. -->
             <xs:attribute name="order" type="xs:decimal"/>

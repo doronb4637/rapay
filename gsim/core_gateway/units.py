@@ -25,6 +25,7 @@ from typing import Any
 
 from eventgen.engine.state import UNSET
 from eventgen.errors import ConfigError
+from eventgen.panel import USE_CASES_TAB
 from eventgen.session import UnitConfig, build_runtime, load_unit
 
 def load_unit_dir(unit_dir: str) -> UnitConfig:
@@ -66,8 +67,8 @@ class UnitHost:
         return self.config.connection
 
     def view(self) -> dict[str, Any]:
-        """Everything the unit panel draws: its named panels, current state, and the
-        manual use cases it can start."""
+        """Everything the unit panel draws: its named panels, current state, the
+        manual use cases it can start, and the name of the last tab that lists them."""
         state = self.runtime.globals.snapshot()
         return {
             "unit_dir": str(self.unit_dir),
@@ -75,6 +76,7 @@ class UnitHost:
             # A variable declared without a starting value has none yet.
             "state": {name: None if value is UNSET else value for name, value in state.items()},
             "manual": self.runtime.manual_use_cases(),
+            "use_cases_tab": USE_CASES_TAB,
         }
 
     def run(self, use_case: str) -> bool:

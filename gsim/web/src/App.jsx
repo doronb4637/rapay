@@ -164,11 +164,9 @@ export default function App() {
   const [consoleWidth, setConsoleWidth] = useState(() =>
     clamp(readPref('console.width', CONSOLE.initial), CONSOLE.min, CONSOLE.max));
   const [showDeltas, setShowDeltas] = useState(() => readPref('console.deltas', false));
+  // Remembered apart for unit folders, which start folded: their Unit panel is the point.
   const [linksFolded, setLinksFolded] = useState(() => readPref('links.folded', false));
-  const toggleLinks = () => {
-    writePref('links.folded', !linksFolded);
-    setLinksFolded(!linksFolded);
-  };
+  const [unitLinksFolded, setUnitLinksFolded] = useState(() => readPref('links.folded.unit', true));
   const [sessionFile, setSessionFile] = useState(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
@@ -660,15 +658,21 @@ export default function App() {
                 subscribe={subscribeUnit}
                 refreshKey={`${unitRefresh}:${selected.unit_dir}:${selected.running}`}
                 onError={notify}
-                fill={linksFolded}
+                fill={unitLinksFolded}
               />
             )}
             <LinkOverview
               connection={selected}
               sent={sent}
               received={received}
-              folded={linksFolded}
-              onToggleFolded={toggleLinks}
+              folded={selected?.unit_dir ? unitLinksFolded : linksFolded}
+              onToggleFolded={() => {
+                const [key, folded, setFolded] = selected?.unit_dir
+                  ? ['links.folded.unit', unitLinksFolded, setUnitLinksFolded]
+                  : ['links.folded', linksFolded, setLinksFolded];
+                writePref(key, !folded);
+                setFolded(!folded);
+              }}
               onPickPeer={(peerName) => {
                 setDestination(peerName);
                 setSelection(null);

@@ -133,4 +133,4 @@ class Detection(Message):
     type: E_DetectionType
     onTarget: E_Boolean
     distance: int = UInt16
-    seniority: int = Byte
+    seniority: int = UInt16

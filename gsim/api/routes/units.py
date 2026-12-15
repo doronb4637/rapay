@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/units", tags=["units"])
 
 @router.get("/{connection_name}")
 def unit_view(connection_name: str) -> dict[str, Any]:
-    """`{unit_dir, panels: [{name, groups}], state, manual}` -- what the panel draws."""
+    """`{unit_dir, panels: [{name, rows}], state, manual, use_cases_tab}` -- what the panel draws."""
     try:
         return get_runtime().unit_view(connection_name)
     except LookupError as exc:       # KeyError (no such connection) is a LookupError

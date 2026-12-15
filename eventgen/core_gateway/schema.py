@@ -6,6 +6,7 @@ array is addressable; `unreachable_because` names the array that blocks a path.
 """
 from __future__ import annotations
 
+import struct
 import sys
 from dataclasses import dataclass
 from enum import Enum
@@ -75,9 +76,8 @@ def _walk(field: BaseField, path: str) -> Iterator[Target]:
     if kind == "bitfield":
         # `BitField.to_dict` emits one key per BIT, enum bits as member names, so
         # `Area.fr` resolves even though the bitfield itself is one packed integer.
-        enum_map = getattr(type(field), "__enum_map__", {}) or {}
-        for entry in getattr(type(field), "_fields_", ()):
-            bit_name = entry[0] if isinstance(entry, tuple) else entry
+        enum_map = type(field).__enum_map__
+        for bit_name, _shift, _bits in type(field)._fields_:
             bit_enum = enum_map.get(bit_name)
             yield Target(path=f"{path}.{bit_name}",
                          kind="enum" if bit_enum else "scalar",
@@ -140,11 +140,14 @@ class FormField:
 
     `kind` is `int`, `float`, `enum` (with `choices`), `struct` (with `fields`;
     a bitfield is one too, one field per bit) or `readonly` (an array).
+    `minimum` / `maximum` are a number field's `<Limit>` from `GlobalRegistry.xml`.
     """
     name: str
     kind: str
     choices: tuple[str, ...] = ()
     fields: tuple[FormField, ...] = ()
+    minimum: float | None = None
+    maximum: float | None = None
 
 
 def form_fields(struct_class: type) -> tuple[FormField, ...]:
@@ -157,10 +160,9 @@ def _form_field(field: BaseField) -> FormField:
     if isinstance(field, ArrayField):
         return FormField(name, "readonly")
     if isinstance(field, BitField):
-        enum_map = getattr(type(field), "__enum_map__", {}) or {}
+        enum_map = type(field).__enum_map__
         bits = []
-        for entry in getattr(type(field), "_fields_", ()):
-            bit_name = entry[0] if isinstance(entry, tuple) else entry
+        for bit_name, _shift, _bits in type(field)._fields_:
             bit_enum = enum_map.get(bit_name)
             bits.append(FormField(bit_name, "enum", tuple(m.name for m in bit_enum))
                         if bit_enum else FormField(bit_name, "int"))
@@ -194,7 +196,8 @@ class StructLayout:
             built = self.struct_class.from_dict(
                 _prepare(self.struct_class._fields_, value)).fill()
             built.to_bytes(BinaryWriter())
-        except Exception as exc:
+        # What IRS raises for a bad value: an unknown enum name, a bad enum number, a range.
+        except (KeyError, ValueError, struct.error) as exc:
             raise ValueError(f"{self.struct_class.__name__}: {exc}") from None
         return built.to_dict()
 

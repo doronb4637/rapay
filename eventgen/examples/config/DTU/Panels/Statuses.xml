@@ -3,8 +3,15 @@
 <Panel name="Statuses" order="1"
        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
        xsi:noNamespaceSchemaLocation="../../../../usecase/eventgen.xsd">
-    <Group title="DTU Status">
-        <!-- Sent in every heartbeat, so moving it changes the next DtuStatus. -->
-        <Dropdown var="DtuSwitchLevel" label="SwitchLevel"/>
-    </Group>
+    <!-- The groups of a <Row> sit side by side. -->
+    <Row>
+        <Group title="DTU Status">
+            <!-- Sent in every heartbeat, so moving it changes the next DtuStatus. -->
+            <Dropdown var="DtuSwitchLevel" label="SwitchLevel"/>
+        </Group>
+        <Group title="Tiful">
+            <Readout var="targetFlag" label="Target flag"/>
+            <Readout var="lastSeen" label="Last seen"/>
+        </Group>
+    </Row>
 </Panel>

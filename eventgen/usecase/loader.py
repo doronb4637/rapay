@@ -47,10 +47,15 @@ def load_use_case(path: Path) -> model.UseCase:
         raise ConfigError("no <Sequence> -- a use case with no steps does nothing",
                           source)
 
+    variables = tuple(_variables(root.find("VariablesDefinition"), source))
+    for variable in variables:
+        if variable.limits:
+            raise ConfigError(f"local.{variable.name}: min=, max= and <Limit> belong on a "
+                              f"GlobalRegistry.xml variable, which a panel writes", source)
     return model.UseCase(
         name=name,
         trigger=_trigger(root, source),
-        variables=tuple(_variables(root.find("VariablesDefinition"), source)),
+        variables=variables,
         sequence=tuple(_steps(sequence_element, source)),
         source=source,
     )
@@ -61,12 +66,19 @@ def load_global_registry(path: Path) -> GlobalRegistry:
     if not path.exists():
         return GlobalRegistry()
     variables = list(_variables(_parse(path), path.name))
+    names = [variable.name for variable in variables]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        # Built into dicts below, where a second declaration would silently win.
+        raise ConfigError(f"declared more than once: {', '.join(repeated)}", path.name)
     return GlobalRegistry({variable.name: materialise(variable) for variable in variables},
                           {variable.name: variable.type for variable in variables},
                           {variable.name: variable.enum for variable in variables
                            if variable.enum is not None},
                           {variable.name: variable.struct for variable in variables
-                           if variable.struct is not None})
+                           if variable.struct is not None},
+                          {".".join(filter(None, (variable.name, path))): (low, high)
+                           for variable in variables for path, low, high in variable.limits})
 
 
 def _parse(path: Path) -> ET.Element:
@@ -138,7 +150,32 @@ def _variables(parent: ET.Element | None, source: str) -> Iterable[model.Variabl
             items=tuple(_items(element, source, of)),
             enum=(element.get("enum") or "").strip() or None,
             struct=(element.get("struct") or "").strip() or None,
+            limits=tuple(_limits(element, name, source)),
         )
+
+
+def _limits(element: ET.Element, name: str,
+            source: str) -> Iterable[tuple[str, float | None, float | None]]:
+    """`min=`/`max=` on the variable, then one `<Limit field=... min max>` per struct field."""
+    if element.get("min") is not None or element.get("max") is not None:
+        yield "", _decimal(element, "min", source), _decimal(element, "max", source)
+    for limit in element.findall("Limit"):
+        field = (limit.get("field") or "").strip()
+        if not field:
+            raise ConfigError(f"global.{name}: a <Limit> needs field= naming a field of "
+                              f"its struct, e.g. field=\"source.North\"", source)
+        yield field, _decimal(limit, "min", source), _decimal(limit, "max", source)
+
+
+def _decimal(element: ET.Element, attribute: str, source: str) -> float | None:
+    raw = element.get(attribute)
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        raise ConfigError(
+            f"<{element.tag}> {attribute}={raw!r} is not a number", source) from None
 
 
 def _pairs(element: ET.Element, source: str,

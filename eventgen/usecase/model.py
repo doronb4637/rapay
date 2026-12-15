@@ -34,6 +34,9 @@ class VariableDef:
     items: tuple[Any, ...] = ()                # list
     enum: str | None = None                    # the ICD enum an `enum` global names
     struct: str | None = None                  # the ICD struct/message a `struct` global names
+    #: GlobalRegistry.xml only: `(field path, min, max)`; path "" is the variable itself
+    #: (`min=`/`max=`), any other a field of a struct variable (`<Limit field=...>`).
+    limits: tuple[tuple[str, float | None, float | None], ...] = ()
 
     @property
     def is_unset(self) -> bool:

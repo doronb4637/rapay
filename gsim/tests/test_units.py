@@ -152,17 +152,21 @@ def test_the_panels_come_from_the_panels_folder(gsim, units):
 
     (panel,) = client.get("/api/units/Tiful").json()["panels"]
     assert panel["name"] == "Status"
-    slider = panel["groups"][0]["controls"][0]
+    slider = panel["rows"][0][0]["controls"][0]
     assert (slider["kind"], slider["var"], slider["maximum"]) == ("Slider", "unitStatus", 3)
 
     panels = client.get("/api/units/DTU").json()["panels"]
     assert [panel["name"] for panel in panels] == ["Statuses", "Detections"]
-    detection = panels[1]["groups"][0]["controls"][0]
+    assert [[group["title"] for group in row] for row in panels[0]["rows"]] == \
+        [["DTU Status", "Tiful"]]
+    detection, send = panels[1]["rows"][0][0]["controls"]
     assert detection["kind"] == "Struct"
     assert [field["name"] for field in detection["fields"]] == \
         ["source", "type", "onTarget", "distance", "seniority"]
     assert [field["name"] for field in detection["fields"][0]["fields"]] == \
         ["North", "East", "Altitude"]
+    assert (detection["fields"][3]["minimum"], detection["fields"][3]["maximum"]) == (0, 10000)
+    assert (send["kind"], send["use_case"], send["label"]) == ("UseCase", "Send Detection", "Send")
 
 
 def test_a_struct_write_is_checked_and_stored_whole(gsim, units):
@@ -177,6 +181,12 @@ def test_a_struct_write_is_checked_and_stored_whole(gsim, units):
 
     bad = client.put("/api/units/DTU/state/detection", json={"value": {"type": "TRUCK"}})
     assert bad.status_code == 400 and "Detection" in bad.json()["detail"]
+
+    too_far = client.put("/api/units/DTU/state/detection",
+                         json={"value": {"source": {"North": 20000}}})
+    assert too_far.status_code == 400
+    assert too_far.json()["detail"] == "global.detection.source.North: 20000 is outside 0..10000"
+    assert client.get("/api/units/DTU").json()["state"]["detection"]["source"]["North"] == 10
 
 
 def test_a_unit_that_does_not_load_lists_its_faults(gsim, units):

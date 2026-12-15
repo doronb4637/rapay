@@ -44,7 +44,8 @@ class GlobalRegistry:
     def __init__(self, initial: dict[str, Any] | None = None,
                  types: dict[str, str] | None = None,
                  enums: dict[str, str] | None = None,
-                 struct_names: dict[str, str] | None = None) -> None:
+                 struct_names: dict[str, str] | None = None,
+                 limits: dict[str, tuple[float | None, float | None]] | None = None) -> None:
         self._lock = threading.RLock()
         self._values: dict[str, Any] = dict(initial or {})
         #: Each variable's declared type from `GlobalRegistry.xml`; checks `set_external`.
@@ -59,6 +60,9 @@ class GlobalRegistry:
         #: `struct` variable -> its ICD struct or message (`schema.StructLayout`),
         #: filled in by `load_unit`. Checks `set_external`; a `<Struct>` control's fields.
         self.structs: dict[str, Any] = {}
+        #: `(min, max)` an outside write must fall in, either may be None. Keyed by
+        #: path: `"speed"` for a number variable, `"detection.distance"` for a struct field.
+        self.limits: dict[str, tuple[float | None, float | None]] = dict(limits or {})
         #: Called with `(name, new value)` after every change, from whichever thread
         #: made it (a run, the scheduler, or the caller of `set_external`). Outside
         #: the lock, so it may read the registry; it must return quickly.
@@ -93,15 +97,16 @@ class GlobalRegistry:
         int is accepted), `bool`, `string`, for `enum` a member NAME of its ICD
         enum -- names, because that is how every message spells an enum -- and for
         `struct` a dict shaped like its struct's `to_dict()`, which is stored
-        complete (missing fields at their defaults). Use cases
+        complete (missing fields at their defaults). A number, or a struct field,
+        must also fall inside its `min=`/`max=` (`limits`). Use cases
         see it from their next read on; a periodic send picks it up on its next tick.
 
         Raises:
             KeyError: no variable of that name is declared in `GlobalRegistry.xml`.
             TypeError: the value is the wrong type, or the variable is a dict or
                 list, which have no single value to set.
-            ValueError: an enum value that is not a member of its ICD enum, or a
-                struct value IRS cannot encode.
+            ValueError: an enum value that is not a member of its ICD enum, a
+                struct value IRS cannot encode, or a number outside its limits.
         """
         if name not in self.types:
             raise KeyError(f"no global variable named {name!r} -- declared: "
@@ -121,7 +126,17 @@ class GlobalRegistry:
                              f"{self.enums[name]} -- has {', '.join(members)}")
         if declared == "struct":
             value = self.structs[name].normalize(value)
+        self._check_limits(name, value)
         self.set(name, float(value) if declared == "float" else value)
+
+    def _check_limits(self, name: str, value: Any) -> None:
+        for path, (low, high) in self.limits.items():
+            if path != name and not path.startswith(f"{name}."):
+                continue
+            number = resolve_path(value, tuple(path.split(".")[1:]))
+            if (low is not None and number < low) or (high is not None and number > high):
+                raise ValueError(f"global.{path}: {number} is outside "
+                                 f"{_shown(low)}..{_shown(high)}")
 
     def _changed(self, name: str) -> None:
         if self.on_change is not None:
@@ -135,6 +150,11 @@ class GlobalRegistry:
     def __contains__(self, name: str) -> bool:
         with self._lock:
             return name in self._values
+
+
+def _shown(bound: float | None) -> str:
+    """A limit as written: `10000`, not `10000.0`; an open end as nothing."""
+    return "" if bound is None else f"{bound:g}"
 
 
 class Scopes:
