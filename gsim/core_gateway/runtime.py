@@ -348,7 +348,10 @@ class ConnectionRecord:
             "peers": [
                 {"name": name, "unit_code": code} for name, code in self.peers().items()
             ],
-            "active_units": sorted(getattr(self.unit, "active_units", set()) or set()),
+            # DDS publishes whether or not a reader has matched, so the UI treats every
+            # peer as ready once running instead of waiting out discovery.
+            "active_units": sorted(self.peers()) if link.get("protocol") == "dds" and self.running
+            else sorted(getattr(self.unit, "active_units", set()) or set()),
             "config": self.config,
             "start_error": self.start_error,
             "dds": None if self.dds is None else {
