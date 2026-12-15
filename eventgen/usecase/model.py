@@ -28,11 +28,12 @@ CONCURRENCY = ("single", "restart", "parallel")
 class VariableDef:
     """A `<Variable>` in `<VariablesDefinition>` or `<GlobalRegistry>`."""
     name: str
-    type: str                                  # int|float|bool|string|enum|dict|list
+    type: str                                  # int|float|bool|string|enum|struct|dict|list
     raw: str | None = None                     # absent => unset
     pairs: tuple[tuple[str, Any], ...] = ()    # dict
     items: tuple[Any, ...] = ()                # list
     enum: str | None = None                    # the ICD enum an `enum` global names
+    struct: str | None = None                  # the ICD struct/message a `struct` global names
 
     @property
     def is_unset(self) -> bool:
@@ -74,6 +75,8 @@ class Send:
     op_code: int | None = None
     periodic_ms: int | None = None
     payload_file: str | None = None
+    #: `<Payload value="global.x"/>`: a whole struct/message dict, under any fields.
+    payload_value: Value | None = None
     id: str = ""
     route: Route | None = None
 

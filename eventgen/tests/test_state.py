@@ -51,7 +51,7 @@ def test_an_undeclared_name_is_refused_with_the_declared_ones(registry):
 
 
 def test_a_dict_variable_has_no_single_value_to_set(registry):
-    with pytest.raises(TypeError, match="only int, float, bool, string and enum"):
+    with pytest.raises(TypeError, match="only int, float, bool, string, enum and struct"):
         registry.set_external("flagStatus", {"ON": 1})
 
 

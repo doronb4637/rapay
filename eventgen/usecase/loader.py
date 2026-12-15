@@ -64,7 +64,9 @@ def load_global_registry(path: Path) -> GlobalRegistry:
     return GlobalRegistry({variable.name: materialise(variable) for variable in variables},
                           {variable.name: variable.type for variable in variables},
                           {variable.name: variable.enum for variable in variables
-                           if variable.enum is not None})
+                           if variable.enum is not None},
+                          {variable.name: variable.struct for variable in variables
+                           if variable.struct is not None})
 
 
 def _parse(path: Path) -> ET.Element:
@@ -135,6 +137,7 @@ def _variables(parent: ET.Element | None, source: str) -> Iterable[model.Variabl
             pairs=tuple(_pairs(element, source, of)),
             items=tuple(_items(element, source, of)),
             enum=(element.get("enum") or "").strip() or None,
+            struct=(element.get("struct") or "").strip() or None,
         )
 
 
@@ -195,7 +198,8 @@ def materialise(variable: model.VariableDef) -> Any:
         return dict(variable.pairs)
     if variable.type == "list":
         return list(variable.items)
-    if variable.is_unset:
+    if variable.is_unset or variable.type == "struct":
+        # A struct starts at its ICD defaults, filled in by `session.load_unit`.
         return UNSET
     return _coerce(variable.raw, variable.type, None)
 
@@ -247,12 +251,15 @@ def _step(element: ET.Element, source: str) -> model.Step:
     step_id = element.get("id") or ""
 
     if tag == "Send":
+        payload = element.find("Payload")
+        payload_value = payload.get("value") if payload is not None else None
         return model.Send(
             message=_required(element, "message", source),
             fields=tuple(_fields(element.find("Payload") or element, source)),
             op_code=_opcode(element, source),
             periodic_ms=_optional_int(element, "periodic", source),
             payload_file=element.get("payload"),
+            payload_value=parse_value(payload_value, source) if payload_value else None,
             id=step_id)
 
     if tag == "Receive":

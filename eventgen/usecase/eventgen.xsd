@@ -26,6 +26,15 @@
         </xs:sequence>
     </xs:complexType>
 
+    <!-- value= sends a whole struct/message global; field elements inside override it. -->
+    <xs:complexType name="Payload">
+        <xs:complexContent>
+            <xs:extension base="FieldContainer">
+                <xs:attribute name="value" type="xs:string"/>
+            </xs:extension>
+        </xs:complexContent>
+    </xs:complexType>
+
     <xs:simpleType name="Concurrency">
         <xs:restriction base="xs:string">
             <xs:enumeration value="single"/>   <!-- drop the trigger while running -->
@@ -41,6 +50,7 @@
             <xs:enumeration value="bool"/>
             <xs:enumeration value="string"/>
             <xs:enumeration value="enum"/>
+            <xs:enumeration value="struct"/>
             <xs:enumeration value="dict"/>
             <xs:enumeration value="list"/>
         </xs:restriction>
@@ -49,7 +59,7 @@
     <!-- Steps -->
     <xs:complexType name="Send">
         <xs:sequence>
-            <xs:element name="Payload" type="FieldContainer" minOccurs="0"/>
+            <xs:element name="Payload" type="Payload" minOccurs="0"/>
         </xs:sequence>
         <xs:attribute name="message" type="xs:string" use="required"/>
         <xs:attribute name="id" type="xs:string"/>
@@ -164,6 +174,9 @@
         <!-- GlobalRegistry.xml only, and required there for type="enum": the ICD
              enum whose member names are this variable's values (a dropdown's choices). -->
         <xs:attribute name="enum" type="xs:string"/>
+        <!-- GlobalRegistry.xml only, and required there for type="struct": the ICD
+             struct or message it holds, drawn field by field by a <Struct> control. -->
+        <xs:attribute name="struct" type="xs:string"/>
     </xs:complexType>
 
     <xs:complexType name="VariablesDefinition">
@@ -200,7 +213,7 @@
 
     <xs:element name="GlobalRegistry" type="VariablesDefinition"/>
 
-    <!-- Panel.xml: how a host draws the unit's state. var= names a GlobalRegistry.xml
+    <!-- Panels/*.xml: how a host draws the unit's state. var= names a GlobalRegistry.xml
          variable; `eventgen validate` checks it exists and fits the control. -->
     <xs:complexType name="Control">
         <xs:attribute name="var" type="xs:string" use="required"/>
@@ -233,6 +246,7 @@
             <xs:element name="Slider" type="Slider"/>           <!-- int, float -->
             <xs:element name="Number" type="NumberControl"/>    <!-- int, float -->
             <xs:element name="Text" type="Control"/>            <!-- string -->
+            <xs:element name="Struct" type="Control"/>          <!-- struct -->
             <xs:element name="Readout" type="NumberControl"/>   <!-- any; read-only -->
         </xs:choice>
         <xs:attribute name="title" type="xs:string"/>
@@ -243,6 +257,10 @@
             <xs:sequence>
                 <xs:element name="Group" type="Group" minOccurs="0" maxOccurs="unbounded"/>
             </xs:sequence>
+            <!-- The panel's tab title, unique per unit. -->
+            <xs:attribute name="name" type="xs:string" use="required"/>
+            <!-- Tab position; unordered panels come last, by file name. -->
+            <xs:attribute name="order" type="xs:decimal"/>
         </xs:complexType>
     </xs:element>
 

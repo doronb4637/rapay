@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- How GSim draws DTU's status. Every control names a GlobalRegistry.xml variable. -->
+<Panel name="Statuses" order="1"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="../../../../usecase/eventgen.xsd">
+    <Group title="DTU Status">
+        <!-- Sent in every heartbeat, so moving it changes the next DtuStatus. -->
+        <Dropdown var="DtuSwitchLevel" label="SwitchLevel"/>
+    </Group>
+</Panel>

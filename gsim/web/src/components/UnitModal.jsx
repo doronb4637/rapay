@@ -1,6 +1,6 @@
 /**
  * Create or edit a unit-folder connection: a whole simulated unit that Event Gen
- * runs from its folder (connection.json, GlobalRegistry.xml, Panel.xml, use cases).
+ * runs from its folder (connection.json, GlobalRegistry.xml, Panels/, use cases).
  *
  * Only a name and the folder are asked for; everything else is read from the
  * folder. Saving an existing one is also how a unit is RELOADED after its XML was
@@ -90,7 +90,7 @@ export default function UnitModal({ initial, onSubmit, onClose }) {
             <p className="text-body text-slate-400">
               A folder with the unit's <code className="font-mono">connection.json</code>,{' '}
               <code className="font-mono">GlobalRegistry.xml</code>, an optional{' '}
-              <code className="font-mono">Panel.xml</code> and one folder of use cases per peer.
+              <code className="font-mono">Panels/</code> folder and one folder of use cases per peer.
               Event Gen runs it; its state and manual use cases show on its panel.
             </p>
             <Field label="Unit folder" htmlFor="u-dir">

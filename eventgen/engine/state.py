@@ -34,7 +34,7 @@ UNSET = object()
 #: wired to a numeric variable is a caller bug, not a 1.
 _EXTERNAL_TYPES: dict[str, tuple[type, ...]] = {
     "int": (int,), "float": (int, float), "bool": (bool,),
-    "string": (str,), "enum": (str,),
+    "string": (str,), "enum": (str,), "struct": (dict,),
 }
 
 
@@ -43,16 +43,22 @@ class GlobalRegistry:
 
     def __init__(self, initial: dict[str, Any] | None = None,
                  types: dict[str, str] | None = None,
-                 enums: dict[str, str] | None = None) -> None:
+                 enums: dict[str, str] | None = None,
+                 struct_names: dict[str, str] | None = None) -> None:
         self._lock = threading.RLock()
         self._values: dict[str, Any] = dict(initial or {})
         #: Each variable's declared type from `GlobalRegistry.xml`; checks `set_external`.
         self.types: dict[str, str] = dict(types or {})
         #: `enum` variable -> the ICD enum it names (`enum="E_Flag"`).
         self.enums: dict[str, str] = dict(enums or {})
+        #: `struct` variable -> the ICD struct or message it names (`struct="S_Point"`).
+        self.struct_names: dict[str, str] = dict(struct_names or {})
         #: `enum` variable -> that ICD enum's member names, filled in by `load_unit`
         #: once the structures are loaded. A dropdown's choices.
         self.choices: dict[str, tuple[str, ...]] = {}
+        #: `struct` variable -> its ICD struct or message (`schema.StructLayout`),
+        #: filled in by `load_unit`. Checks `set_external`; a `<Struct>` control's fields.
+        self.structs: dict[str, Any] = {}
         #: Called with `(name, new value)` after every change, from whichever thread
         #: made it (a run, the scheduler, or the caller of `set_external`). Outside
         #: the lock, so it may read the registry; it must return quickly.
@@ -84,15 +90,18 @@ class GlobalRegistry:
         """Set a variable from outside the engine -- a slider, a dropdown, a script.
 
         The value must already be the variable's declared type: `int`, `float` (an
-        int is accepted), `bool`, `string`, or for `enum` a member NAME of its ICD
-        enum -- names, because that is how every message spells an enum. Use cases
+        int is accepted), `bool`, `string`, for `enum` a member NAME of its ICD
+        enum -- names, because that is how every message spells an enum -- and for
+        `struct` a dict shaped like its struct's `to_dict()`, which is stored
+        complete (missing fields at their defaults). Use cases
         see it from their next read on; a periodic send picks it up on its next tick.
 
         Raises:
             KeyError: no variable of that name is declared in `GlobalRegistry.xml`.
             TypeError: the value is the wrong type, or the variable is a dict or
                 list, which have no single value to set.
-            ValueError: an enum value that is not a member of its ICD enum.
+            ValueError: an enum value that is not a member of its ICD enum, or a
+                struct value IRS cannot encode.
         """
         if name not in self.types:
             raise KeyError(f"no global variable named {name!r} -- declared: "
@@ -101,7 +110,7 @@ class GlobalRegistry:
         allowed = _EXTERNAL_TYPES.get(declared)
         if allowed is None:
             raise TypeError(f"global.{name} is a {declared}; only int, float, bool, "
-                            f"string and enum variables can be set from outside")
+                            f"string, enum and struct variables can be set from outside")
         bool_for_number = isinstance(value, bool) and bool not in allowed
         if bool_for_number or not isinstance(value, allowed):
             raise TypeError(f"global.{name} is declared {declared}; got "
@@ -110,6 +119,8 @@ class GlobalRegistry:
         if members is not None and value not in members:
             raise ValueError(f"global.{name}: {value!r} is not a member of "
                              f"{self.enums[name]} -- has {', '.join(members)}")
+        if declared == "struct":
+            value = self.structs[name].normalize(value)
         self.set(name, float(value) if declared == "float" else value)
 
     def _changed(self, name: str) -> None:

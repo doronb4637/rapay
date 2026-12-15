@@ -73,7 +73,7 @@ To see the whole thing work, run `--unit Tiful` in one shell and `--unit DTU --s
 eventgen/
   __main__.py            CLI: run | validate | show-routes | list-usecases
   session.py             a config directory -> a runnable unit; the layout lives here
-  panel.py               Panel.xml -> the controls a host draws; never read by the engine
+  panel.py               Panels/*.xml -> the named panels a host draws; never read by the engine
   errors.py              ConfigError (process-fatal, collected) vs RunError (fails one run)
 
   core_gateway/          THE ONLY PACKAGE THAT IMPORTS core
@@ -124,7 +124,7 @@ config/
 +- Tiful/                    the simulated unit
    +- connection.json        a core connection config (core/configs/connection.schema.json)
    +- GlobalRegistry.xml     the unit's state, shared by every peer; refused inside a peer dir
-   +- Panel.xml              optional; how a host draws that state (default: one control per variable)
+   +- Panels/*.xml           optional; how a host draws that state, one tab per file (default: one control per variable)
    +- DTU/                   one directory per peer; the name MUST match a connections[] key
       +- *.xml               use cases, each declaring its own <Trigger>
       +- payloads/*.json     optional pre-canned <Send payload="..."> bodies
@@ -323,7 +323,10 @@ attributes, one listener each, because there is one host.
   the unit's structures modules (`schema.find_enums`) and fills `registry.choices`. Those choices
   check the starting value, `<Set>` literals (binder) and `set_external`, and are the dropdown's
   options. Values are member NAMES throughout, because that is how `to_dict()` spells an enum.
-- `UnitConfig.panel` is `Panel.xml` checked against the registry, or `panel.default_panel`.
+- `UnitConfig.panels` is `Panels/*.xml` checked against the registry, or `panel.default_panels`.
+- **A `struct` global names its ICD struct or message** (`struct="Detection"`);
+  `session._resolve_structs` stores a `schema.StructLayout` in `registry.structs`. Its value is a
+  `to_dict()`; `set_external` builds, fills and encodes every write through IRS before storing it.
 - **A host stops and starts a unit more than once.** `LinkRuntime.stop()` releases the dispatcher's
   receive callbacks and the on-connect callbacks (core's `close()` keeps them), so the next `start()`
   can register them again instead of being refused as a duplicate.

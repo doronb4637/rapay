@@ -14,10 +14,15 @@ from typing import Any, Iterable, Iterator
 from . import bootstrap  # noqa: F401  -- must precede every `core` import
 
 from core.IRS.bitfields import BitField
+from core.IRS.buffers import BinaryWriter
+from core.IRS.constants import Floats
 from core.IRS.core import ArrayField, Structure
 from core.IRS.fields import BaseField, EnumField, Field
 
-__all__ = ["Target", "message_targets", "field_at", "unreachable_because", "find_enums"]
+from .payloads import _prepare
+
+__all__ = ["Target", "message_targets", "field_at", "unreachable_because", "find_enums",
+           "FormField", "form_fields", "StructLayout", "find_structs"]
 
 #: Kinds that carry a single decoded value, so a `match` / `assert` / `<If>` can put
 #: one on the side of an operator. A struct, a whole bitfield or an array cannot.
@@ -127,6 +132,81 @@ def field_at(message_class: type, parts: tuple[str, ...]) -> BaseField | None:
             return None
         current = found.baseType if isinstance(found, ArrayField) else found
     return current if isinstance(current, BaseField) else None
+
+
+@dataclass(frozen=True, slots=True)
+class FormField:
+    """One field of a struct or message, as a panel's `<Struct>` control draws it.
+
+    `kind` is `int`, `float`, `enum` (with `choices`), `struct` (with `fields`;
+    a bitfield is one too, one field per bit) or `readonly` (an array).
+    """
+    name: str
+    kind: str
+    choices: tuple[str, ...] = ()
+    fields: tuple[FormField, ...] = ()
+
+
+def form_fields(struct_class: type) -> tuple[FormField, ...]:
+    """The fields of a `Structure` or `Message` class, nested, in wire order."""
+    return tuple(_form_field(field) for field in struct_class._fields_)
+
+
+def _form_field(field: BaseField) -> FormField:
+    name = field._name
+    if isinstance(field, ArrayField):
+        return FormField(name, "readonly")
+    if isinstance(field, BitField):
+        enum_map = getattr(type(field), "__enum_map__", {}) or {}
+        bits = []
+        for entry in getattr(type(field), "_fields_", ()):
+            bit_name = entry[0] if isinstance(entry, tuple) else entry
+            bit_enum = enum_map.get(bit_name)
+            bits.append(FormField(bit_name, "enum", tuple(m.name for m in bit_enum))
+                        if bit_enum else FormField(bit_name, "int"))
+        return FormField(name, "struct", fields=tuple(bits))
+    if isinstance(field, Structure):
+        return FormField(name, "struct", fields=form_fields(type(field)))
+    if isinstance(field, EnumField):
+        return FormField(name, "enum", tuple(member.name for member in field.enum_class))
+    if isinstance(field, Field):
+        return FormField(name, "float" if field.packer.format[-1] in Floats else "int")
+    return FormField(name, "readonly")
+
+
+@dataclass(frozen=True, slots=True)
+class StructLayout:
+    """The ICD struct or message a `type="struct"` global holds, as a `to_dict()`."""
+    struct_class: type
+    fields: tuple[FormField, ...]
+
+    def default(self) -> dict[str, Any]:
+        """Every field at IRS's own default (`fill()`)."""
+        return self.struct_class().fill().to_dict()
+
+    def normalize(self, value: dict[str, Any]) -> dict[str, Any]:
+        """`value` built, filled and encoded once, then read back as a `to_dict()`.
+
+        Raises:
+            ValueError: IRS refuses it -- not an enum member, out of the field's range.
+        """
+        try:
+            built = self.struct_class.from_dict(
+                _prepare(self.struct_class._fields_, value)).fill()
+            built.to_bytes(BinaryWriter())
+        except Exception as exc:
+            raise ValueError(f"{self.struct_class.__name__}: {exc}") from None
+        return built.to_dict()
+
+
+def find_structs(namespaces: Iterable[str], name: str) -> list[type]:
+    """Every distinct `Structure` or `Message` class called `name` in these modules."""
+    found: dict[int, type] = {}
+    for namespace in namespaces:
+        candidate = vars(sys.modules[namespace]).get(name)
+        if isinstance(candidate, type) and issubclass(candidate, Structure):
+            found[id(candidate)] = candidate
+    return list(found.values())
 
 
 def find_enums(namespaces: Iterable[str], name: str) -> list[type[Enum]]:

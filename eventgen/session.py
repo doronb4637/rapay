@@ -5,7 +5,7 @@ A config directory -> a runnable unit. This is where the layout is decided.
     +- Tiful/                    the simulated unit
        +- connection.json        core connection config (core/configs/connection.schema.json)
        +- GlobalRegistry.xml     the unit's state, shared by the use cases of every peer
-       +- Panel.xml              optional: how a host draws the state (see panel.py)
+       +- Panels/*.xml           optional: how a host draws the state, one file per panel (see panel.py)
        +- DTU/                   one directory per peer; the name MUST match a
           |                      connections[] key, or loading fails naming the real ones
           +- *.xml               use cases, each declaring its own <Trigger>
@@ -29,11 +29,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .core_gateway.link import Link, LinkSpec, read_connection_config
-from .core_gateway.schema import find_enums
+from .core_gateway.schema import StructLayout, find_enums, find_structs, form_fields
 from .engine.runtime import LinkRuntime
 from .engine.state import UNSET, GlobalRegistry
 from .errors import ConfigError, ConfigErrors
-from .panel import PANEL_FILE, Panel, default_panel, load_panel
+from .panel import PANELS_DIR, Panel, default_panels, load_panels
 from .usecase import model
 from .usecase.binder import Binder
 from .usecase.loader import load_global_registry, load_use_case
@@ -55,7 +55,7 @@ class UnitConfig:
     globals: GlobalRegistry = field(default_factory=GlobalRegistry)
     payload_dirs: dict[str, Path] = field(default_factory=dict)
     spec: LinkSpec | None = None
-    panel: Panel | None = None
+    panels: tuple[Panel, ...] = ()
 
 
 def discover_units(config_root: Path) -> list[str]:
@@ -83,15 +83,17 @@ def load_unit(config_root: Path, unit_name: str) -> UnitConfig:
                       globals=load_global_registry(root / REGISTRY_FILE))
 
     errors: list[ConfigError] = _resolve_enums(unit.globals, spec)
+    errors.extend(_resolve_structs(unit.globals, spec))
     try:
-        unit.panel = (load_panel(root / PANEL_FILE, unit.globals)
-                      if (root / PANEL_FILE).is_file() else default_panel(unit.globals))
+        unit.panels = (load_panels(root / PANELS_DIR, unit.globals)
+                       if (root / PANELS_DIR).is_dir() else default_panels(unit.globals))
     except ConfigErrors as bad_panel:
         errors.extend(bad_panel.errors)
     except ConfigError as bad_panel:
         errors.append(bad_panel)
 
-    peer_dirs = [child for child in sorted(root.iterdir()) if child.is_dir()]
+    peer_dirs = [child for child in sorted(root.iterdir())
+                 if child.is_dir() and child.name != PANELS_DIR]
     if not peer_dirs:
         errors.append(ConfigError(
             f"{root} has no peer directories -- expected one per configured peer: "
@@ -158,6 +160,38 @@ def _resolve_enums(registry: GlobalRegistry, spec: LinkSpec) -> list[ConfigError
         if start is not UNSET and start not in members:
             errors.append(ConfigError(f"global.{name}: {start!r} is not a member of "
                                       f"{enum_name} -- has {', '.join(members)}", source))
+    return errors
+
+
+def _resolve_structs(registry: GlobalRegistry, spec: LinkSpec) -> list[ConfigError]:
+    """Give every `struct` global its ICD struct or message, and start it at its defaults.
+
+    A struct global must name its struct (`struct="S_Point"`, or a message name): a
+    `<Struct>` control draws its fields, and `set_external` encodes every write through it.
+    """
+    errors: list[ConfigError] = []
+    source = f"{spec.unit_name}/{REGISTRY_FILE}"
+    namespaces = [namespace for peer in spec.peers.values() for namespace in peer.namespaces]
+    for name, declared in registry.types.items():
+        struct_name = registry.struct_names.get(name)
+        if declared != "struct":
+            if struct_name is not None:
+                errors.append(ConfigError(f"global.{name}: struct= only applies to "
+                                          f'type="struct", not {declared}', source))
+            continue
+        if struct_name is None:
+            errors.append(ConfigError(f"global.{name}: a struct variable must name its ICD "
+                                      f'struct or message, e.g. struct="S_Point"', source))
+            continue
+        found = find_structs(namespaces, struct_name)
+        if len(found) != 1:
+            problem = "no struct or message" if not found else f"{len(found)} different classes"
+            errors.append(ConfigError(f"global.{name}: {problem} named {struct_name!r} in "
+                                      f"this unit's structures", source))
+            continue
+        layout = StructLayout(found[0], form_fields(found[0]))
+        registry.structs[name] = layout
+        registry.set(name, layout.default())
     return errors
 
 

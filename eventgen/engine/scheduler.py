@@ -37,6 +37,7 @@ from ..core_gateway.payloads import build_message
 from ..core_gateway.registry import Route
 from ..core_gateway.timing import TIMER_TICK_SECONDS, high_resolution_clock, sleep_until
 from ..usecase import model
+from .runner import whole_payload
 from .state import Scopes
 
 logger = logging.getLogger("eventgen.scheduler")
@@ -207,7 +208,7 @@ class Scheduler:
 
 def _payload(schedule: Schedule) -> dict[str, Any]:
     """This tick's values, re-resolved from the live scopes."""
-    values: dict[str, Any] = {}
+    values = whole_payload(schedule.step, schedule.scopes)
     for spec in schedule.step.fields:
         if spec.value is None:
             continue

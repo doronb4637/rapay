@@ -1,4 +1,6 @@
 1. change <Variable> of type list to array with base type and static length.
 2. Scheme shows enum attribute in <Dropdown> as red.
-3. Add Special FlagEnum show.
+3. Add Special FlagEnum show:
+Add a special FlagEnum or bitEnum control or hower it is correct to call it, instead of being a drop down it will be a box that show all the options of the enum and each option will be a toggle then if i toggle one that toggle other items in the enums it will automatically toggle them as well for example if i toggle ALL_PC in E_RAM it will also toggle the 4 other PC items.
 4. add DDS to eventGen.
+5. add to a number control a min and max

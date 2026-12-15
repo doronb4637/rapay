@@ -103,6 +103,8 @@ class Binder:
 
         if isinstance(step, model.Send):
             route = self._resolve(step.message, step.op_code, inbound=False, where=where)
+            if step.payload_value is not None:
+                self._check_value(step.payload_value, where)
             return replace(step, route=route,
                            fields=self._bind_fields(step.fields, route, where,
                                                     writing=True))

@@ -943,12 +943,8 @@ class GSimRuntime:
                                  "name": variable, "value": value})
 
         def on_run_finished(report) -> None:
-            entry = report.as_dict()
-            # A report's own instants are perf_counter; the panel shows a time of day.
-            entry["finished_at"] = wall_time()
-            host.runs.append(entry)
             self.events.publish({"type": "unit.run", "connection_name": record.name,
-                                 "report": entry})
+                                 "report": report.as_dict()})
 
         host.runtime.on_traffic = on_traffic
         host.runtime.globals.on_change = on_change

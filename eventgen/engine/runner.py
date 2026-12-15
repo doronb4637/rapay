@@ -19,6 +19,7 @@ deadlock the thread the send is waiting on.
 """
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 import time
@@ -154,6 +155,7 @@ class Runner:
 
     def _payload(self, step: model.Send, route: Route) -> dict[str, Any]:
         values: dict[str, Any] = dict(self.sender.payload_file(step.payload_file))
+        values.update(whole_payload(step, self.scopes))
         for spec in step.fields:
             if spec.value is None:
                 continue
@@ -235,6 +237,17 @@ class Runner:
 
 def _read(payload: dict[str, Any], path: tuple[str, ...]) -> Any:
     return resolve_path(payload, path)
+
+
+def whole_payload(step: model.Send, scopes: Scopes) -> dict[str, Any]:
+    """`<Payload value="global.x"/>`, copied so field elements never write into the global."""
+    if step.payload_value is None:
+        return {}
+    value = step.payload_value.resolve(scopes)
+    if not isinstance(value, dict):
+        raise RunError(f"<Payload value={step.payload_value}> is {type(value).__name__}, "
+                       f"not a struct or message")
+    return copy.deepcopy(value)
 
 
 def _write(values: dict[str, Any], path: tuple[str, ...], value: Any) -> None:

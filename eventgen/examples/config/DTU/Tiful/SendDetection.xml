@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<UseCase name="Send Detection">
+    <Trigger manual="true"/>
+
+    <Sequence>
+        <!-- The whole message, as the Detections panel holds it. -->
+        <Send message="Detection">
+            <Payload value="global.detection"/>
+        </Send>
+    </Sequence>
+</UseCase>

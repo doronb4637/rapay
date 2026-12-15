@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Detection message, field by field; the "Send Detection" use case sends it. -->
+<Panel name="Detections" order="2"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:noNamespaceSchemaLocation="../../../../usecase/eventgen.xsd">
+    <Group title="Detection">
+        <Struct var="detection"/>
+    </Group>
+</Panel>

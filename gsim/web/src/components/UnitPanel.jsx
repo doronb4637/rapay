@@ -1,9 +1,9 @@
 /**
- * The panel of a unit-folder connection: its state as controls, its manual use
- * cases as buttons, and its latest runs.
+ * The panel of a unit-folder connection: its state as controls, grouped into named
+ * panels shown as tabs, and its manual use cases as buttons.
  *
- * Everything on it comes from the unit folder, not from code: `Panel.xml` (or one
- * control per `GlobalRegistry.xml` variable when there is none) decides the
+ * Everything on it comes from the unit folder, not from code: `Panels/*.xml` (or one
+ * control per `GlobalRegistry.xml` variable when there is none) decides the tabs and
  * controls, and the use cases with `<Trigger manual="true"/>` are the buttons. So a
  * changed use case needs a reload, never a new simulator.
  *
@@ -12,7 +12,8 @@
  * comes back from the server as a `unit.state` event -- also sent when a use case
  * sets the variable itself -- so the panel can never show a value the unit does
  * not have. A rejected write (wrong type, not an enum member) is a toast, and the
- * control snaps back.
+ * control snaps back. A `Struct` control writes its whole struct on every field edit.
+ * A manual run that fails is a toast too; its steps are in the console.
  *
  * Props:
  *   connectionName  the unit-folder connection to show
@@ -22,19 +23,15 @@
  *   fill            take the remaining height (when the Links panel is folded)
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ChevronDown, ChevronRight, CircleCheck, CircleX, Gauge, Loader2, Play,
-} from 'lucide-react';
+import { Gauge, Loader2, Play } from 'lucide-react';
 import { api } from '../api';
-import { Badge, Button, Input, Panel, PanelHeader, Select, cx } from './ui';
-import { formatTime } from '../lib/format';
-
-const RUNS_SHOWN = 20;
+import { Button, Input, Panel, PanelHeader, Select, cx } from './ui';
 
 export default function UnitPanel({ connectionName, subscribe, refreshKey, onError, fill }) {
   const [view, setView] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [starting, setStarting] = useState(() => new Set());
+  const [tab, setTab] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -54,16 +51,18 @@ export default function UnitPanel({ connectionName, subscribe, refreshKey, onErr
           setView((current) =>
             current && { ...current, state: { ...current.state, [event.name]: event.value } });
         } else if (event.type === 'unit.run') {
-          setView((current) =>
-            current && { ...current, runs: [...current.runs, event.report].slice(-50) });
+          const { report } = event;
+          if (report.status !== 'PASSED' && report.status !== 'SKIPPED') {
+            onError(`${report.use_case}: ${report.status}${report.error ? ` -- ${report.error}` : ''}`);
+          }
           setStarting((current) => {
             const next = new Set(current);
-            next.delete(event.report.use_case.toLowerCase());
+            next.delete(report.use_case.toLowerCase());
             return next;
           });
         }
       }),
-    [subscribe, connectionName],
+    [subscribe, connectionName, onError],
   );
 
   const commit = useCallback(
@@ -104,41 +103,74 @@ export default function UnitPanel({ connectionName, subscribe, refreshKey, onErr
   }
   if (!view) return null;
 
-  const runs = view.runs.slice(-RUNS_SHOWN).reverse();
+  // A reload can drop the open tab; fall back to the first.
+  const panel = view.panels.find((candidate) => candidate.name === tab) ?? view.panels[0];
   return (
     <Panel
       // Capped so the Links panel below keeps room; it takes the rest once Links is folded.
       className={cx(fill ? 'min-h-0 flex-1' : 'max-h-[60%] shrink-0', 'overflow-y-auto overflow-x-hidden')}
     >
-      <PanelHeader title="Unit" icon={Gauge} rank="workspace">
-        <span className="truncate font-mono text-meta text-slate-500" title={view.unit_dir}>
-          {view.panel.source}
-        </span>
-      </PanelHeader>
+      <PanelHeader title="Unit" icon={Gauge} rank="workspace" />
 
       <div className="flex flex-col gap-3 p-3">
-        {view.panel.groups.map((group) => (
+        {view.panels.length > 1 && (
+          <div role="tablist" className="flex flex-wrap gap-2">
+            {view.panels.map((candidate) => {
+              const selected = candidate === panel;
+              return (
+                <button
+                  key={candidate.name}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setTab(candidate.name)}
+                  className={cx(
+                    'rounded-md border px-3 py-1.5 text-body font-medium transition-colors',
+                    'focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70',
+                    selected
+                      ? 'border-sky-500 bg-sky-500/15 text-sky-200'
+                      : 'border-slate-700 bg-slate-900/40 text-slate-400 hover:border-slate-500 hover:text-slate-200',
+                  )}
+                >
+                  {candidate.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {panel?.groups.map((group) => (
           <section key={group.title}>
             <h3 className="mb-1.5 text-meta font-semibold uppercase tracking-wide text-slate-500">
               {group.title}
             </h3>
             <div className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
-              {group.controls.map((control) => (
-                <React.Fragment key={control.var}>
-                  <label
-                    htmlFor={`unit-${control.var}`}
-                    className="truncate text-body text-slate-300"
-                    title={`global.${control.var}`}
-                  >
-                    {control.label}
-                  </label>
-                  <Control
-                    control={control}
-                    value={view.state[control.var]}
+              {group.controls.map((control) =>
+                control.kind === 'Struct' ? (
+                  <StructFields
+                    key={control.var}
+                    id={`unit-${control.var}`}
+                    fields={control.fields}
+                    value={view.state[control.var] ?? {}}
                     onCommit={(value) => commit(control.var, value)}
                   />
-                </React.Fragment>
-              ))}
+                ) : (
+                  <React.Fragment key={control.var}>
+                    <label
+                      htmlFor={`unit-${control.var}`}
+                      className="truncate text-body text-slate-300"
+                      title={`global.${control.var}`}
+                    >
+                      {control.label}
+                    </label>
+                    <Control
+                      control={control}
+                      value={view.state[control.var]}
+                      onCommit={(value) => commit(control.var, value)}
+                    />
+                  </React.Fragment>
+                ),
+              )}
             </div>
           </section>
         ))}
@@ -170,23 +202,60 @@ export default function UnitPanel({ connectionName, subscribe, refreshKey, onErr
             </div>
           )}
         </section>
-
-        {runs.length > 0 && (
-          <section>
-            <h3 className="mb-1.5 text-meta font-semibold uppercase tracking-wide text-slate-500">
-              Recent runs
-            </h3>
-            <ul className="flex flex-col gap-0.5">
-              {runs.map((report) => <RunRow key={report.run_id} report={report} />)}
-            </ul>
-          </section>
-        )}
       </div>
     </Panel>
   );
 }
 
-/** One global, drawn as the control `Panel.xml` chose for it. */
+/**
+ * The fields of a struct global, one row each, in the grid of the group around it;
+ * a nested struct is an indented sub-heading. Every edit commits the whole struct.
+ */
+function StructFields({ id, fields, value, onCommit }) {
+  return fields.map((field) => {
+    const fieldId = `${id}-${field.name}`;
+    const write = (next) => onCommit({ ...value, [field.name]: next });
+    if (field.kind === 'struct') {
+      return (
+        <div key={field.name} className="col-span-2 border-l border-slate-700 pl-3">
+          <h4 className="mb-1.5 text-meta font-semibold text-slate-400">{field.name}</h4>
+          <div className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+            <StructFields id={fieldId} fields={field.fields} value={value[field.name] ?? {}} onCommit={write} />
+          </div>
+        </div>
+      );
+    }
+    const current = value[field.name];
+    let input;
+    if (field.kind === 'enum') {
+      input = (
+        <Select id={fieldId} value={current ?? ''} onChange={(e) => write(e.target.value)}>
+          {current == null && <option value="">—</option>}
+          {field.choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+        </Select>
+      );
+    } else if (field.kind === 'int' || field.kind === 'float') {
+      input = (
+        <TypedControl
+          control={{ kind: 'Number', var: fieldId.slice('unit-'.length), step: field.kind === 'int' ? 1 : null, units: '' }}
+          value={current}
+          onCommit={write}
+        />
+      );
+    } else {
+      // An array: shown, not edited.
+      input = <span id={fieldId} className="truncate font-mono text-body text-slate-200">{JSON.stringify(current)}</span>;
+    }
+    return (
+      <React.Fragment key={field.name}>
+        <label htmlFor={fieldId} className="truncate text-body text-slate-300">{field.name}</label>
+        {input}
+      </React.Fragment>
+    );
+  });
+}
+
+/** One global, drawn as the control its panel file chose for it. */
 function Control({ control, value, onCommit }) {
   const { kind, type } = control;
 
@@ -289,45 +358,5 @@ function TypedControl({ control, value, onCommit }) {
       />
       {control.units && <span className="shrink-0 text-meta text-slate-500">{control.units}</span>}
     </div>
-  );
-}
-
-/** One finished run; expands to its step timeline, which is what a failure is read from. */
-function RunRow({ report }) {
-  const [open, setOpen] = useState(false);
-  const passed = report.status === 'PASSED' || report.status === 'SKIPPED';
-  return (
-    <li className="rounded-md border border-slate-800 bg-slate-950/40">
-      <button
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        className="flex w-full items-center gap-2 px-2 py-1 text-left"
-      >
-        {open ? <ChevronDown size={12} className="text-slate-500" /> : <ChevronRight size={12} className="text-slate-500" />}
-        {passed
-          ? <CircleCheck size={13} className="shrink-0 text-emerald-400" />
-          : <CircleX size={13} className="shrink-0 text-rose-400" />}
-        <span className="min-w-0 flex-1 truncate text-body text-slate-200">{report.use_case}</span>
-        <Badge tone={passed ? 'emerald' : 'rose'}>{report.status}</Badge>
-        <span className="w-16 shrink-0 text-right font-mono text-meta tabular-nums text-slate-500">
-          {(report.duration * 1000).toFixed(0)} ms
-        </span>
-        <span className="shrink-0 font-mono text-meta text-slate-600">{formatTime(report.finished_at)}</span>
-      </button>
-      {open && (
-        <div className="border-t border-slate-800 px-2 py-1.5 font-mono text-meta">
-          {report.steps.map((step, index) => (
-            <div key={index} className={cx('flex flex-wrap gap-x-2', step.error ? 'text-rose-300' : 'text-slate-400')}>
-              <span className="w-8 shrink-0">{step.error ? 'FAIL' : 'ok'}</span>
-              <span className="w-24 shrink-0 truncate">{step.action}</span>
-              <span className="min-w-0 flex-1 truncate" title={step.step_id}>{step.step_id}</span>
-              <span className="shrink-0 tabular-nums">{(step.duration * 1000).toFixed(2)} ms</span>
-              {step.error && <span className="basis-full pl-10 whitespace-pre-wrap">{step.error}</span>}
-            </div>
-          ))}
-          {report.error && <div className="mt-1 whitespace-pre-wrap text-rose-300">error: {report.error}</div>}
-        </div>
-      )}
-    </li>
   );
 }

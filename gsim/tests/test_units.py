@@ -101,7 +101,7 @@ def test_a_manual_use_case_runs_against_the_other_unit_and_reports(gsim, units):
     assert wait_for(lambda: "Tiful" in runtime.get("DTU").unit.active_units)
 
     view = client.get("/api/units/DTU").json()
-    assert view["manual"] == ["Ask Flag"]
+    assert view["manual"] == ["Ask Flag", "Send Detection"]
     assert client.post("/api/units/DTU/runs/Ask Flag").status_code == 202
 
     def ask_flag_reports():     # DTU's onConnect use case reports runs too
@@ -111,8 +111,6 @@ def test_a_manual_use_case_runs_against_the_other_unit_and_reports(gsim, units):
     assert wait_for(ask_flag_reports)
     report = ask_flag_reports()[0]
     assert report["status"] == "PASSED", report
-    runs = client.get("/api/units/DTU").json()["runs"]
-    assert report["run_id"] in [run["run_id"] for run in runs]
 
 
 @pytest.mark.slow
@@ -148,14 +146,37 @@ def test_a_panel_write_is_typed_and_broadcast(gsim, units):
     assert client.put("/api/units/Tiful/state/nope", json={"value": 1}).status_code == 404
 
 
-def test_the_panel_comes_from_panel_xml(gsim, units):
+def test_the_panels_come_from_the_panels_folder(gsim, units):
     client, _runtime, _events = gsim
     add_pair(client, units)
 
-    panel = client.get("/api/units/Tiful").json()["panel"]
-    assert panel["source"] == "Panel.xml"
+    (panel,) = client.get("/api/units/Tiful").json()["panels"]
+    assert panel["name"] == "Status"
     slider = panel["groups"][0]["controls"][0]
     assert (slider["kind"], slider["var"], slider["maximum"]) == ("Slider", "unitStatus", 3)
+
+    panels = client.get("/api/units/DTU").json()["panels"]
+    assert [panel["name"] for panel in panels] == ["Statuses", "Detections"]
+    detection = panels[1]["groups"][0]["controls"][0]
+    assert detection["kind"] == "Struct"
+    assert [field["name"] for field in detection["fields"]] == \
+        ["source", "type", "onTarget", "distance", "seniority"]
+    assert [field["name"] for field in detection["fields"][0]["fields"]] == \
+        ["North", "East", "Altitude"]
+
+
+def test_a_struct_write_is_checked_and_stored_whole(gsim, units):
+    client, _runtime, _events = gsim
+    add_pair(client, units)
+
+    written = {"source": {"North": 10}, "type": "CAR"}
+    assert client.put("/api/units/DTU/state/detection", json={"value": written}).status_code == 204
+    state = client.get("/api/units/DTU").json()["state"]["detection"]
+    assert state["source"] == {"North": 10, "East": 0, "Altitude": 0}
+    assert (state["type"], state["onTarget"]) == ("CAR", "FALSE")
+
+    bad = client.put("/api/units/DTU/state/detection", json={"value": {"type": "TRUCK"}})
+    assert bad.status_code == 400 and "Detection" in bad.json()["detail"]
 
 
 def test_a_unit_that_does_not_load_lists_its_faults(gsim, units):
@@ -174,7 +195,7 @@ def test_a_unit_that_does_not_load_lists_its_faults(gsim, units):
 def test_a_reload_that_no_longer_loads_keeps_the_running_unit(gsim, units):
     client, runtime, _events = gsim
     add_pair(client, units)
-    (units / "Tiful" / "Panel.xml").write_text("<NotAPanel/>", encoding="utf-8")
+    (units / "Tiful" / "Panels" / "Status.xml").write_text("<NotAPanel/>", encoding="utf-8")
 
     response = client.put("/api/connections/Tiful/unit",
                           json={"name": "Tiful", "unit_dir": str(units / "Tiful")})

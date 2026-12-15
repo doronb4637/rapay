@@ -110,8 +110,8 @@ def test_an_enum_variable_gets_its_icd_members_as_choices(tmp_path):
     unit = load_unit(write_unit(tmp_path, registry=FLAG_REGISTRY), "Tiful")
 
     assert unit.globals.choices == {"flag": ("OFF", "INITIALIZING", "ON")}
-    assert unit.panel is not None and unit.panel.source == "default"
-    assert [(c.var, c.kind, c.choices) for c in unit.panel.groups[0].controls] == [
+    assert [panel.name for panel in unit.panels] == ["State"]
+    assert [(c.var, c.kind, c.choices) for c in unit.panels[0].groups[0].controls] == [
         ("mode", "Number", ()), ("flag", "Dropdown", ("OFF", "INITIALIZING", "ON"))]
 
 
@@ -148,20 +148,101 @@ def test_a_set_of_an_enum_global_to_a_non_member_is_refused(tmp_path):
         load_unit(root, "Tiful")
 
 
-""" Panel.xml """
-def test_a_panel_file_is_loaded_and_its_faults_fail_validation(tmp_path):
+""" Panels/ """
+def test_a_panels_folder_is_loaded_and_its_faults_fail_validation(tmp_path):
     root = write_unit(tmp_path, registry=FLAG_REGISTRY)
-    (root / "Tiful" / "Panel.xml").write_text(
-        '<Panel><Group title="S"><Dropdown var="flag"/></Group></Panel>', encoding="utf-8")
+    (root / "Tiful" / "Panels").mkdir()
+    (root / "Tiful" / "Panels" / "Flags.xml").write_text(
+        '<Panel name="Flags"><Group title="S"><Dropdown var="flag"/></Group></Panel>',
+        encoding="utf-8")
 
-    unit = load_unit(root, "Tiful")
-    assert unit.panel is not None and unit.panel.source == "Panel.xml"
+    unit = load_unit(root, "Tiful")      # Panels/ is not taken for a peer directory
+    assert [panel.name for panel in unit.panels] == ["Flags"]
 
-    (root / "Tiful" / "Panel.xml").write_text(
-        '<Panel><Group title="S"><Toggle var="flag"/></Group></Panel>', encoding="utf-8")
+    (root / "Tiful" / "Panels" / "Flags.xml").write_text(
+        '<Panel name="Flags"><Group title="S"><Toggle var="flag"/></Group></Panel>',
+        encoding="utf-8")
     with pytest.raises(ConfigErrors, match="<Toggle> cannot show a variable of type enum"):
         load_unit(root, "Tiful")
 
+
+""" Struct variables hold a whole ICD struct or message """
+STRUCT_REGISTRY = """
+<GlobalRegistry>
+    <Variable name="mode"  type="int" value="0"/>
+    <Variable name="flag"  type="struct" struct="GeneralFlag"/>
+    <Variable name="data"  type="struct" struct="Data"/>
+</GlobalRegistry>
+"""
+
+SEND_FLAG = """
+<UseCase name="SendFlag">
+    <Trigger manual="true"/>
+    <Sequence>
+        <Send message="GeneralFlag"><Payload value="global.flag"><value value="7"/></Payload></Send>
+    </Sequence>
+</UseCase>
+"""
+
+
+def test_a_struct_variable_starts_at_its_icd_defaults_and_draws_its_fields(tmp_path):
+    unit = load_unit(write_unit(tmp_path, registry=STRUCT_REGISTRY), "Tiful")
+
+    assert unit.globals.get("flag") == {"Flag": "OFF", "value": 0}
+    assert unit.globals.get("data") == {"num1": 0, "value": 0, "array": [0] * 9}
+    controls = unit.panels[0].groups[0].controls
+    flag, data = controls[1], controls[2]
+    assert (flag.kind, [(f.name, f.kind, f.choices) for f in flag.fields]) == (
+        "Struct", [("Flag", "enum", ("OFF", "INITIALIZING", "ON")), ("value", "int", ())])
+    assert [(f.name, f.kind) for f in data.fields] == [
+        ("num1", "int"), ("value", "int"), ("array", "readonly")]
+
+
+def test_a_struct_written_from_outside_is_checked_and_stored_complete(tmp_path):
+    registry = load_unit(write_unit(tmp_path, registry=STRUCT_REGISTRY), "Tiful").globals
+
+    registry.set_external("flag", {"Flag": "ON"})
+    assert registry.get("flag") == {"Flag": "ON", "value": 0}
+    with pytest.raises(ValueError, match="GeneralFlag"):
+        registry.set_external("flag", {"Flag": "ONN"})
+    with pytest.raises(ValueError, match="GeneralFlag"):
+        registry.set_external("flag", {"value": 300})       # a Byte
+    with pytest.raises(TypeError, match="declared struct"):
+        registry.set_external("flag", "ON")
+    assert registry.get("flag") == {"Flag": "ON", "value": 0}
+
+
+def test_struct_faults_in_the_registry_are_all_reported(tmp_path):
+    registry = """
+<GlobalRegistry>
+    <Variable name="mode"    type="int"    struct="Data" value="0"/>
+    <Variable name="noName"  type="struct"/>
+    <Variable name="unknown" type="struct" struct="S_Nope"/>
+</GlobalRegistry>
+"""
+    with pytest.raises(ConfigErrors) as caught:
+        load_unit(write_unit(tmp_path, registry=registry), "Tiful")
+
+    messages = "\n".join(str(error) for error in caught.value.errors)
+    assert 'global.mode: struct= only applies to type="struct", not int' in messages
+    assert "global.noName: a struct variable must name its ICD struct or message" in messages
+    assert "global.unknown: no struct or message named 'S_Nope'" in messages
+
+
+def test_a_payload_value_sends_a_whole_struct_global_under_its_fields(tmp_path, monkeypatch):
+    root = write_unit(tmp_path, registry=STRUCT_REGISTRY)
+    (root / "Tiful" / "DTU" / "SendFlag.xml").write_text(SEND_FLAG.strip(), encoding="utf-8")
+    runtime = build_runtime(load_unit(root, "Tiful"), ConnectionManager())
+    runtime.globals.set_external("flag", {"Flag": "ON", "value": 1})
+    sent = []
+    monkeypatch.setattr(runtime.link.unit, "send_message",
+                        lambda message, unit_name: sent.append(message.to_dict()))
+
+    report = runtime.run_manual("SendFlag")
+
+    assert report.status == "PASSED", report.error
+    assert sent == [{"Flag": "ON", "value": 7}]
+    assert runtime.globals.get("flag") == {"Flag": "ON", "value": 1}    # not written into
 
 
 HEARTBEAT = """

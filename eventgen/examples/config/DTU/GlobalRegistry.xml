@@ -5,4 +5,7 @@
     <Variable name="DtuSwitchLevel"   type="enum" enum="E_Switch" value="OFF"/>
     <Variable name="DtuState"   type="enum" enum="E_State" value="OFF"/>
     <Variable name="DtuState"   type="enum" enum="E_State" value="OFF"/>
+
+    <!-- The whole Detection message, filled from the Detections panel and sent by SendDetection.xml. -->
+    <Variable name="detection"    type="struct" struct="Detection"/>
 </GlobalRegistry>

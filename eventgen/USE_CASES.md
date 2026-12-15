@@ -160,6 +160,16 @@ and cannot drift from it:
 `validate` then checks the starting value, and every `<Set target="global.mode" value="..."/>`,
 against that enum's members, and GSim offers exactly those members in the mode dropdown.
 
+A `struct` variable holds a whole ICD struct or message, named by `struct=`. It starts with every
+field at its ICD default, and a panel's `<Struct>` control edits it field by field:
+
+```xml
+<Variable name="detection" type="struct" struct="Detection"/>
+```
+
+`<Payload value="global.detection"/>` sends it as the whole message; field elements inside the
+`<Payload>` still override single fields. Its fields read as `global.detection.source.North`.
+
 ## Editor support
 
 Point your editor at the schema for autocomplete and inline errors while typing:

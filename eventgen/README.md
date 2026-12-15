@@ -28,7 +28,7 @@ config/
 └── Tiful/                       the unit you are simulating
     ├── connection.json          transport: protocol, IP, ports, unit codes, Structures
     ├── GlobalRegistry.xml       the unit's state, shared by the use cases of every peer
-    ├── Panel.xml                optional: how GSim draws that state (sliders, dropdowns...)
+    ├── Panels/                  optional: how GSim draws that state, one tab per file
     └── DTU/                     one directory per peer, named exactly as in connection.json
         ├── AnswerFlagQuery.xml  a use case
         ├── Heartbeat.xml
@@ -47,7 +47,7 @@ anything runs.
 
 - [USE_CASES.md](USE_CASES.md) — the use case XML: triggers, actions, fields, values, expressions,
   variables, `GlobalRegistry.xml`, and editor support.
-- [PANEL.md](PANEL.md) — `Panel.xml`, the controls GSim draws for the unit's state, and running a
+- [PANEL.md](PANEL.md) — `Panels/`, the controls GSim draws for the unit's state, and running a
   unit folder inside GSim.
 
 ## When something goes wrong
