@@ -1,6 +1,6 @@
 {
   "$schema": "./connection.schema.json",
   "protocol": "dds",
-  "unit": "SensorUnit",
-  "dds_interface": "core.DDS.Interfaces.Example.example_interface"
+  "unit": "Radar",
+  "dds_interface": "core.DDS.Interfaces.Radar_PSM_interface"
 }
