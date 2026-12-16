@@ -71,6 +71,16 @@ WHICH UNIT it is in WHICH DDS Interface, and that is all it must name:
 Its own unit code, its peers (`connections`) and its topics are derived from
 the Interface (`dds_config.resolve_unit`), and `side` / `ip` / `local_ip` are
 None. See `_from_dds_json` for the optional keys and the ones it refuses.
+
+Without an Interface, a DDS node names only the generated pyIdl topic file, and
+optionally which of its `C_*` topics it uses; it has no unit code and no peers
+(`dds_config.resolve_idl`):
+
+{
+  "protocol": "dds",
+  "dds_idl": "core.DDS.pyIdl.Radar_PSM",
+  "use_topics": {"C_Radar_Status": "subscribe", "C_Radar_System_Target_Cmd": "publish"}
+}
 """
 from __future__ import annotations
 
@@ -85,7 +95,7 @@ from core.IRS.irs_parser import Interface
 from core.tools.general import import_modules, resolve_module_name, validated_opcode, validated_unitcode
 from core.annotations import Namespace, OpCode, UnitCode
 
-from .dds_config import DEFAULT_DOMAIN_ID, DEFAULT_QOS_FILE, DdsUnitConfig, resolve_unit
+from .dds_config import DEFAULT_DOMAIN_ID, DEFAULT_QOS_FILE, DdsUnitConfig, resolve_idl, resolve_unit
 
 logger = logging.getLogger("connmgr.config")
 
@@ -121,6 +131,9 @@ ECHO_KEYS: frozenset[str] = frozenset(ALL_ECHO_OPCODE_KEYS + ECHO_TUNING_KEYS)
 #: about its routing is the Interface's to say (see `_from_dds_json`).
 DDS_UNIT_KEYS = ("unit", "unit_id", "Unit", "unitId")
 DDS_INTERFACE_KEYS = ("dds_interface", "DdsInterface", "ddsInterface")
+#: IDL mode: the generated pyIdl topic file, in place of an Interface and a unit.
+DDS_IDL_KEYS = ("dds_idl", "DdsIdl", "ddsIdl")
+DDS_USE_TOPICS_KEYS = ("use_topics", "UseTopics", "useTopics")
 DDS_DOMAIN_ID_KEYS = ("domain_id", "DomainId", "domainId")
 DDS_QOS_FILE_KEYS = ("qos_file", "QosFile", "qosFile")
 DDS_QOS_PROFILE_KEYS = ("qos_profile", "QosProfile", "qosProfile")
@@ -438,7 +451,7 @@ def _reject_topics(data: Mapping[str, Any], protocol: TransportProtocol) -> None
     if TOPICS_KEY in data:
         raise ValueError(
             f"config[{TOPICS_KEY!r}] is not a {protocol.value!r} setting: only DDS has topics, "
-            f"and those come from its DDS Interface.")
+            f"and those come from its DDS Interface or its 'use_topics'.")
 
 
 # --------------------------------------------------------------------------- #
@@ -452,8 +465,10 @@ _DDS_REFUSED_KEYS: dict[tuple[str, ...], str] = {
     (IP_KEY, *LOCAL_IP_KEYS): "DDS has no endpoint address -- peers find each other by discovery",
     UNIT_CODE_KEYS: "this unit's code comes from its DdsUnit in the DDS Interface",
     (CONNECTIONS_KEY,): "the peers are derived from the DDS Interface",
-    (TOPICS_KEY,): "the topics are the classes the unit's DdsUnit publishes and subscribes",
-    ("idl_modules", "idl_file"): "the DDS Interface imports its topic classes itself",
+    (TOPICS_KEY,): "the topics are the classes the unit's DdsUnit publishes and subscribes, "
+                   "or with 'dds_idl' the ones 'use_topics' names",
+    ("idl_modules", "idl_file"): "the DDS Interface imports its topic classes itself; without "
+                                 "one, name the pyIdl file with 'dds_idl'",
     STRUCTURES_KEYS: "Structures are IRS message layouts; DDS samples are typed by their classes",
     tuple(sorted(ECHO_KEYS)): "the echo transmits raw bytes, which a DataWriter cannot publish "
                               "-- use LIVELINESS QoS in the QoS profile instead",
@@ -463,6 +478,7 @@ _DDS_REFUSED_KEYS: dict[tuple[str, ...], str] = {
 
 #: Every key a DDS config may carry.
 _DDS_KEYS = frozenset({PROTOCOL_KEY, SCHEMA_KEY, *DDS_UNIT_KEYS, *DDS_INTERFACE_KEYS,
+                       *DDS_IDL_KEYS, *DDS_USE_TOPICS_KEYS,
                        *DDS_DOMAIN_ID_KEYS, *DDS_QOS_FILE_KEYS, *DDS_QOS_PROFILE_KEYS})
 
 
@@ -611,8 +627,8 @@ class ConnectionConfig:
     #: Both None on DDS, which has no endpoint address.
     ip: str | None
     local_ip: str | None
-    #: OUR Unit Code
-    unitCode: int
+    #: OUR Unit Code. None on a DDS config with no Interface (`dds_idl`).
+    unitCode: int | None
     connections: dict[str, UnitEndpoint]
     #: Every key outside the fixed set: echo, Structures, and protocol-specific
     #: keys (`mode`, `ttl`, ...).
@@ -672,23 +688,42 @@ class ConnectionConfig:
         config only picks the unit and may override the deployment defaults
         (`domain_id`, `qos_file`, `qos_profile`).
 
+        Or, with no Interface, the node names a pyIdl file (`dds_idl`) and
+        optionally `use_topics` and `unit` (`dds_config.resolve_idl`); it has
+        no unit code and no peers.
+
         Each derived peer's `port` is the domain id, which keeps "a DDS
         endpoint's port is its domain" true for anything reading `ports`.
         """
         _refuse_non_dds_keys(data)
         unit = _lookup(data, *DDS_UNIT_KEYS)
         interface = _lookup(data, *DDS_INTERFACE_KEYS)
-        if not unit or not interface:
+        idl = _lookup(data, *DDS_IDL_KEYS)
+        use_topics = _lookup(data, *DDS_USE_TOPICS_KEYS)
+        deployment = dict(domain_id=_parse_dds_domain_id(data), qos_file=_parse_dds_qos_file(data),
+                          qos_profile=_parse_dds_qos_profile(data))
+        if idl and interface:
+            raise ValueError(
+                f"protocol 'dds' takes {DDS_INTERFACE_KEYS[0]!r} or {DDS_IDL_KEYS[0]!r}, not both; "
+                f"got dds_interface={interface!r}, dds_idl={idl!r}")
+        if use_topics is not None and not idl:
+            raise ValueError(
+                f"{DDS_USE_TOPICS_KEYS[0]!r} picks topics of a {DDS_IDL_KEYS[0]!r} file; with a DDS "
+                f"Interface the topics are the unit's DdsUnit's")
+        if idl:
+            if not isinstance(use_topics, (dict, type(None))):
+                raise ValueError(
+                    f"config['use_topics'] must be {{'<C_ class name>': 'publish' | 'subscribe' | "
+                    f"'both'}}, got {use_topics!r}")
+            dds = resolve_idl(str(idl), unit, use_topics, **deployment)
+        elif not unit or not interface:
             raise ValueError(
                 f"protocol 'dds' needs {DDS_UNIT_KEYS[0]!r} (which DdsUnit this node is) and "
-                f"{DDS_INTERFACE_KEYS[0]!r} (the path to the generated DDS Interface); got "
+                f"{DDS_INTERFACE_KEYS[0]!r} (the path to the generated DDS Interface), or "
+                f"{DDS_IDL_KEYS[0]!r} (the generated pyIdl topic file) alone; got "
                 f"unit={unit!r}, dds_interface={interface!r}")
-        dds = resolve_unit(
-            str(interface), str(unit),
-            domain_id=_parse_dds_domain_id(data),
-            qos_file=_parse_dds_qos_file(data),
-            qos_profile=_parse_dds_qos_profile(data),
-        )
+        else:
+            dds = resolve_unit(str(interface), str(unit), **deployment)
         return cls(
             protocol=TransportProtocol.DDS,
             side=None,

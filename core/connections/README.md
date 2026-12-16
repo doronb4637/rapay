@@ -15,7 +15,7 @@ connection_framework/
   udp.py          UdpConnection
   multicast.py    MulticastConnection (direction derived from config.side)
   dds.py          DdsConnection (RTI Connext; native payloads, no framing, topic routing)
-  dds_config.py   DDS Interface loading + one unit's view of it, DDS defaults (no rti import)
+  dds_config.py   DDS Interface / pyIdl loading + one unit's view of it, DDS defaults (no rti import)
   composite.py    CompositeUnit -- combines direction-limited connections into one Unit
   handlers.py     UnitHandler/route -- class-based sugar over handle_on_receive
   manager.py      ConnectionManager -- factory + centralized absolute-shutdown
@@ -342,8 +342,10 @@ caller's own thread, rather than becoming a wait that quietly expires.
 `CompositeUnit` forwards the call to each member in turn against one shared
 deadline, so a composite is "connected" only once both of its directions are.
 
-On DDS, "connected" means discovery has finished for that unit's topics, so
-`wait_for_connected_units` is the way to avoid losing the first samples. It is
+On DDS, `wait_for_connected_units` raises `NotImplementedError`; use
+`wait_for_subscribers` to avoid losing the first samples. A DDS unit still
+reads as connected (`active_units`, `on_connect`) once discovery has matched
+its topics. That is
 counted, not identified: a topic's writer must have matched as many readers as
 the Interface lists subscribers (its reader, as many writers as publishers),
 because DDS endpoints carry no unit name. A topic shared with two peers
@@ -739,6 +741,33 @@ hears its own writes -- must carry `A_sourceID`; the Interface is trusted, so
 check this offline with `core/tools/validate_interface.py`. A sample from a peer the
 Interface does not list as publishing that topic is warned about once and
 dropped.
+
+### Without an Interface: `dds_idl`
+
+A node may skip the Interface and name only the generated pyIdl topic file.
+Its topics are that file's `C_*` classes, and it uses only the ones it picks --
+in config, in code before `start()`, or both (directions only widen: a topic
+subscribed and published is `both`):
+
+```python
+config = {"protocol": "dds", "dds_idl": "core.DDS.pyIdl.Radar_PSM",
+          "use_topics": {"C_Radar_Status": "subscribe"}}   # optional
+radar = manager.create("radar", config)
+radar.publish(C_Radar_System_Target_Cmd)                   # a class, or a list of them
+radar.subscribe([C_Unified_Radar_Status])
+radar.start()
+```
+
+- `dds_idl` and `dds_interface` are exclusive; `use_topics` needs `dds_idl`.
+  `unit` is optional (a name for logs, default the file's name).
+- The file's folder is registered for rtiddsgen's bare imports before it is
+  loaded, and the dotted/path naming rules below apply to it as to an Interface.
+- No unit code and no peers: no unit ever connects, so `on_connect` never
+  fires; wait with `wait_for_subscribers`. A topic's one route is
+  `(None, topic_name)` and `unit_name` is never given.
+- `publish()`/`subscribe()` raise after `start()` and on an Interface unit;
+  `start()` with no topics picked raises. The connection's live topics are its
+  own (`_dds`); `config.dds` keeps the configured ones.
 
 ### Class identity
 

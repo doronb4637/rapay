@@ -82,6 +82,7 @@ Modular, JSON-configured connection library (TCP, UDP, Multicast, RTI Connext DD
 
 ### DDS connection
 - A node is one unit of a generated DDS Interface; the JSON names `protocol`, `unit` and `dds_interface`. Interface vocabulary and sender rules: `core/DDS/CLAUDE.md`.
+- IDL mode: `dds_idl` (a pyIdl file) replaces `unit` + `dds_interface`; topics are its `C_*` classes picked by `use_topics` and/or `publish()`/`subscribe()` before `start()` (`dds_config.resolve_idl`, `add_topics`). No unit code, no peers, routes keyed `(None, topic)`. README §9.
 - `dds_config.resolve_unit` (via `_from_dds_json`) derives unit code, peers and `TopicSpec`s at load. `config.dds` holds them; `side`/`ip`/`local_ip` are `None`. A DDS config naming any key it does not read is refused, never silently ignored.
 - A topic has ONE receive route, keyed `(first-listed publisher's unit_code, topic_name)` whatever side published the sample: one subscription hears every publisher, `unit_name` is never required to subscribe, and a named side must publish the topic. An int selector on DDS is a `TypeError`.
 - Defaults are absolute constants in `dds_config`: `DEFAULT_DOMAIN_ID`, `DEFAULT_QOS_FILE`, `DEFAULT_LICENSE_FILE`. `domain_id`, `qos_file`, `qos_profile` override. The license is exported as `RTI_LICENSE_FILE` at the top of `dds.py` before `rti` is imported, only if the file exists and the env var is unset.

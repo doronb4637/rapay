@@ -92,7 +92,7 @@ def _import_dotted(lib: str) -> None:
         ) from exc
 
 
-def _ensure_synthetic_package(directory: Path) -> None:
+def ensure_synthetic_package(directory: Path) -> None:
     """Register a package in `sys.modules` for `directory` and every ancestor.
 
     Python resolves `..` by trimming the current package's dotted name, so every
@@ -156,7 +156,7 @@ def _import_from_file(path: Path, module_name: str) -> None:
         # error surfaces from exec_module and reads as a broken file.
         raise ImportError(f"structures file does not exist: {path}")
     _refuse_second_copy(path)
-    _ensure_synthetic_package(path.parent)
+    ensure_synthetic_package(path.parent)
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot import structures file: {path}")
