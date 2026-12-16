@@ -1151,3 +1151,55 @@ def test_an_idl_unit_talks_to_an_interface_unit_over_a_real_domain(manager):
         C_Radar_System_Target_Cmd, timeout=15,
         trigger_function=lambda: control.send_message(C_Radar_System_Target_Cmd(A_referenceNum=12)))
     assert command.A_referenceNum == 12
+
+
+# --------------------------------------------------------------------------- #
+# Several pyIdl files, single-topic waits, typed creation
+# --------------------------------------------------------------------------- #
+NAVIGATION_IDL = "core.DDS.pyIdl.Navigation_PSM"
+
+
+def test_dds_idl_takes_a_list_of_files():
+    config = ConnectionConfig.from_json(idl_config(
+        dds_idl=[IDL, NAVIGATION_IDL],
+        use_topics={"C_Radar_Status": "subscribe", "C_Navigation_Resource": "publish"}))
+    assert {spec.sample_type for spec in config.dds.topics} == {C_Radar_Status, OtherFilesTopic}
+    assert config.dds.unit == "Radar_PSM+Navigation_PSM"
+    radar = DdsConnection(config)
+    radar.subscribe(OtherFilesTopic)
+    assert directions(radar)[OtherFilesTopic] is TopicDirection.BOTH
+
+
+@pytest.mark.parametrize("bad", [[], [IDL, 3], 5])
+def test_a_bad_dds_idl_is_refused(bad):
+    with pytest.raises(ValueError):
+        ConnectionConfig.from_json(idl_config(dds_idl=bad))
+
+
+def test_a_name_two_files_define_is_refused_in_use_topics(tmp_path):
+    folder = tmp_path / "twins"
+    folder.mkdir()
+    for stem in ("TwinA", "TwinB"):
+        (folder / f"{stem}.py").write_text("class C_Twin:\n    pass\n", encoding="utf-8")
+    files = [str(folder / "TwinA.py"), str(folder / "TwinB.py")]
+    with pytest.raises(ValueError, match="several dds_idl files"):
+        resolve_idl(files, use_topics={"C_Twin": "subscribe"})
+
+
+@pytest.mark.parametrize("single", [C_Radar_Status, C_Radar_Status(), TRACK])
+def test_wait_for_subscribers_takes_a_single_topic(single):
+    sensor = with_endpoints(build(SENSOR), {C_Radar_Status: MatchedEndpoint(1)}, {})
+    sensor.wait_for_subscribers(single, timeout=1)
+
+
+def test_create_dds_returns_the_dds_connection(manager):
+    radar = manager.create_dds("radar", idl_config())
+    assert isinstance(radar, DdsConnection) and manager.get("radar") is radar
+
+
+def test_create_dds_refuses_another_protocol_and_registers_nothing(manager):
+    config = {"protocol": "udp", "side": "client", "ip": "127.0.0.1", "unitCode": 1,
+              "connections": {"Peer": {"port": 50555, "unitCode": 2, "Structures": "core.IRS.Structures.Test.test_messages"}}}
+    with pytest.raises(ValueError, match="create_dds"):
+        manager.create_dds("peer", config)
+    manager.create("peer", config)  # the name was never taken

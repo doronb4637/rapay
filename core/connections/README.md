@@ -744,21 +744,25 @@ dropped.
 
 ### Without an Interface: `dds_idl`
 
-A node may skip the Interface and name only the generated pyIdl topic file.
-Its topics are that file's `C_*` classes, and it uses only the ones it picks --
+A node may skip the Interface and name only the generated pyIdl topic file, or
+a list of them. Its topics are those files' `C_*` classes, and it uses only the ones it picks --
 in config, in code before `start()`, or both (directions only widen: a topic
 subscribed and published is `both`):
 
 ```python
-config = {"protocol": "dds", "dds_idl": "core.DDS.pyIdl.Radar_PSM",
+config = {"protocol": "dds", "dds_idl": "core.DDS.pyIdl.Radar_PSM",   # or a list of files
           "use_topics": {"C_Radar_Status": "subscribe"}}   # optional
-radar = manager.create("radar", config)
+radar = manager.create_dds("radar", config)                # typed DdsConnection
 radar.publish(C_Radar_System_Target_Cmd)                   # a class, or a list of them
 radar.subscribe([C_Unified_Radar_Status])
 radar.start()
 ```
 
 - `dds_idl` and `dds_interface` are exclusive; `use_topics` needs `dds_idl`.
+  A `use_topics` name two files both define is refused; pick that class in code.
+- `create_dds` is `create` typed as `DdsConnection` (so `publish`, `subscribe`
+  and `wait_for_subscribers` are visible to the IDE); it refuses other protocols.
+- `wait_for_subscribers` takes one topic or several.
   `unit` is optional (a name for logs, default the file's name).
 - The file's folder is registered for rtiddsgen's bare imports before it is
   loaded, and the dotted/path naming rules below apply to it as to an Interface.

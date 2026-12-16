@@ -418,14 +418,23 @@ class DdsConnection(Connection):
         """Not supported on DDS: raises `NotImplementedError`. Use `wait_for_subscribers`."""
         raise NotImplementedError("wait_for_connected_units is not supported on a DDS connection; use wait_for_subscribers")
 
-    def wait_for_subscribers(self, topics: Iterable[Any], timeout: float | int | None = None) -> None:
+    def wait_for_subscribers(self, topics: type | str | Iterable[type | str],
+                             timeout: float | int | None = None) -> None:
         """
         Block until every topic in `topics` has at least one remote subscriber
         matched to this unit's DataWriter. Raises `TimeoutError` on timeout.
 
+        `topics` is one topic or several, each named by its class, a sample of
+        it, or its name:
+
+            radar.wait_for_subscribers(C_Radar_Status, timeout=10)
+            radar.wait_for_subscribers([C_Radar_Status, C_Unified_Radar_Status], timeout=10)
+
         Raises `ValueError` for a topic this unit does not publish, `TypeError`
         for an int selector.
         """
+        if isinstance(topics, (type, str)) or not isinstance(topics, Iterable):
+            topics = (topics,)
         needs: dict[str, int] = {}
         for topic in topics:
             spec = self._dds.topic_for(topic)

@@ -78,7 +78,7 @@ optionally which of its `C_*` topics it uses; it has no unit code and no peers
 
 {
   "protocol": "dds",
-  "dds_idl": "core.DDS.pyIdl.Radar_PSM",
+  "dds_idl": ["core.DDS.pyIdl.Radar_PSM", "core.DDS.pyIdl.Navigation_PSM"],   # or one file
   "use_topics": {"C_Radar_Status": "subscribe", "C_Radar_System_Target_Cmd": "publish"}
 }
 """
@@ -688,7 +688,7 @@ class ConnectionConfig:
         config only picks the unit and may override the deployment defaults
         (`domain_id`, `qos_file`, `qos_profile`).
 
-        Or, with no Interface, the node names a pyIdl file (`dds_idl`) and
+        Or, with no Interface, the node names pyIdl file(s) (`dds_idl`) and
         optionally `use_topics` and `unit` (`dds_config.resolve_idl`); it has
         no unit code and no peers.
 
@@ -715,7 +715,9 @@ class ConnectionConfig:
                 raise ValueError(
                     f"config['use_topics'] must be {{'<C_ class name>': 'publish' | 'subscribe' | "
                     f"'both'}}, got {use_topics!r}")
-            dds = resolve_idl(str(idl), unit, use_topics, **deployment)
+            if not (isinstance(idl, str) or (isinstance(idl, list) and all(isinstance(f, str) for f in idl))):
+                raise ValueError(f"config['dds_idl'] must be a pyIdl file or a list of them, got {idl!r}")
+            dds = resolve_idl(idl, unit, use_topics, **deployment)
         elif not unit or not interface:
             raise ValueError(
                 f"protocol 'dds' needs {DDS_UNIT_KEYS[0]!r} (which DdsUnit this node is) and "

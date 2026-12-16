@@ -30,7 +30,7 @@ pyIdl file pulls in Connext only because the generated code imports it.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
@@ -258,36 +258,45 @@ def add_topics(config: DdsUnitConfig, classes: Iterable[type], direction: TopicD
     return replace(config, topics=tuple(topics.values()))
 
 
-def resolve_idl(idl: str, unit: str | None = None, use_topics: Mapping[str, str] | None = None, *,
+def resolve_idl(idl: str | Sequence[str], unit: str | None = None,
+                use_topics: Mapping[str, str] | None = None, *,
                 domain_id: int = DEFAULT_DOMAIN_ID, qos_file: Path = DEFAULT_QOS_FILE,
                 qos_profile: str | None = None) -> DdsUnitConfig:
     """
-    Load the pyIdl topic file at `idl` (a `.py` path or dotted name) and return
-    a unit with no Interface: no unit code, no peers, and the topics
+    Load the pyIdl topic file(s) at `idl` (each a `.py` path or dotted name)
+    and return a unit with no Interface: no unit code, no peers, and the topics
     `use_topics` picks.
 
     Args:
-        idl: the generated pyIdl file, e.g. `"core.DDS.pyIdl.Radar_PSM"`. Its
-            topics are its `C_*` classes.
-        unit: this node's name, for logs only. Defaults to the file's name.
+        idl: one generated pyIdl file, e.g. `"core.DDS.pyIdl.Radar_PSM"`, or a
+            list of them. The topics are every file's `C_*` classes.
+        unit: this node's name, for logs only. Defaults to the files' names.
         use_topics: {`C_*` class name: "publish" | "subscribe" | "both"}.
             Optional: `DdsConnection.publish` / `subscribe` add topics in code.
         domain_id, qos_file, qos_profile: deployment settings, carried through.
 
     Raises:
         FileNotFoundError: a missing pyIdl file.
-        ValueError: a `use_topics` name that is not a `C_*` class of the file,
-            or a direction that is not one of the three.
+        ValueError: an empty `idl` list; a `use_topics` name that is not a `C_*`
+            class of the files, or that two files define; or a direction that
+            is not one of the three.
     """
-    module = load_dds_idl(idl)
-    classes = tuple(value for name, value in vars(module).items()
-                    if name.startswith("C_") and isinstance(value, type))
-    by_name = {cls.__name__: cls for cls in classes}
-    file_name = module.__name__.rpartition(".")[2]
+    files = [idl] if isinstance(idl, str) else list(idl)
+    if not files:
+        raise ValueError("dds_idl names no pyIdl file")
+    modules = [load_dds_idl(file) for file in files]
+    # fromkeys: a class one file star-imports from another is still one topic.
+    classes = tuple(dict.fromkeys(
+        value for module in modules for name, value in vars(module).items()
+        if name.startswith("C_") and isinstance(value, type)))
+    by_name: dict[str, list[type]] = {}
+    for cls in classes:
+        by_name.setdefault(cls.__name__, []).append(cls)
+    system = "+".join(module.__name__.rpartition(".")[2] for module in modules)
     config = DdsUnitConfig(
-        interface=str(idl),
-        system=file_name,
-        unit=unit or file_name,
+        interface=", ".join(files),
+        system=system,
+        unit=unit or system,
         unit_code=None,
         peers=(),
         topics=(),
@@ -299,8 +308,12 @@ def resolve_idl(idl: str, unit: str | None = None, use_topics: Mapping[str, str]
     directions = [direction.value for direction in TopicDirection]
     for name, direction in (use_topics or {}).items():
         if name not in by_name:
-            raise ValueError(f"use_topics names {name!r}, which is not a topic of {idl!r}; its topics are {list(by_name)}")
+            raise ValueError(f"use_topics names {name!r}, which is not a topic of {files}; the topics are {list(by_name)}")
+        if len(by_name[name]) > 1:
+            raise ValueError(
+                f"use_topics names {name!r}, which several dds_idl files define "
+                f"({[cls.__module__ for cls in by_name[name]]}); pick it in code with publish()/subscribe()")
         if direction not in directions:
             raise ValueError(f"use_topics[{name!r}] must be one of {directions}, got {direction!r}")
-        config = add_topics(config, (by_name[name],), TopicDirection(direction))
+        config = add_topics(config, by_name[name], TopicDirection(direction))
     return config
