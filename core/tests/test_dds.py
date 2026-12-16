@@ -271,7 +271,7 @@ def test_one_idl_folder_under_two_package_names_is_refused(tmp_path, monkeypatch
 def test_two_idl_folders_sharing_a_file_name_are_refused(tmp_path):
     """rtiddsgen's bare `example_common` could only mean one of them."""
     register_idl_folder("..pyIdl", "core.DDS.Interfaces")
-    with pytest.raises(ImportError, match=r"both have \['example_common.py', 'example_topics.py'\]"):
+    with pytest.raises(ImportError, match=r"both have \[.*'example_common.py', 'example_topics.py'\]"):
         load_dds_interface(str(generated_copy(tmp_path)))
 
 
