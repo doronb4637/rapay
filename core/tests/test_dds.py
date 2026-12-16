@@ -17,6 +17,8 @@ a deployment uses.
 """
 from __future__ import annotations
 
+import time
+
 import asyncio
 import dataclasses
 import importlib.util
@@ -739,6 +741,11 @@ def test_a_failed_start_closes_what_it_created(monkeypatch):
         def __init__(self, *args) -> None:
             pass
 
+        def ignore_participant(self, handle) -> None:
+            pass
+
+        instance_handle = None
+
         def close(self) -> None:
             closed.append(True)
 
@@ -849,17 +856,17 @@ def test_a_topic_with_two_publishers_needs_both(tmp_path):
     assert refresh(b) == {"A", "C"}
 
 
-def test_publishing_and_subscribing_a_topic_counts_our_own_match(tmp_path):
+def test_publishing_and_subscribing_a_topic_counts_only_remote_matches(tmp_path):
     a = build("A", write_interface(tmp_path, """\
         A = DdsUnit(unitCode=1, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
         B = DdsUnit(unitCode=2, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
         """))
-    writer, reader = MatchedEndpoint(1), MatchedEndpoint(1)
+    writer, reader = MatchedEndpoint(0), MatchedEndpoint(0)
     with_endpoints(a, {C_Radar_Status: writer}, {C_Radar_Status: reader})
-    assert refresh(a) == set(), "a match of one is only our own writer and reader"
-    writer.set(2)
-    reader.set(2)
-    assert refresh(a) == {"B"}
+    assert refresh(a) == set()
+    writer.set(1)
+    reader.set(1)
+    assert refresh(a) == {"B"}, "our own writer never matches our own reader"
 
 
 def test_wait_for_subscribers_needs_a_match_on_every_listed_topic():
@@ -884,16 +891,16 @@ def test_wait_for_subscribers_needs_a_match_on_every_listed_topic():
     assert result == [True], "a match change wakes the waiter even though no unit connects"
 
 
-def test_wait_for_subscribers_does_not_count_our_own_reader(tmp_path):
+def test_wait_for_subscribers_needs_one_remote_match_when_we_also_subscribe(tmp_path):
     a = build("A", write_interface(tmp_path, """\
         A = DdsUnit(unitCode=1, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
         B = DdsUnit(unitCode=2, subscribe=(C_Radar_Status,))
         """))
-    writer = MatchedEndpoint(1)
-    with_endpoints(a, {C_Radar_Status: writer}, {C_Radar_Status: MatchedEndpoint(1)})
-    with pytest.raises(TimeoutError):   # the one match is our own reader
+    writer = MatchedEndpoint(0)
+    with_endpoints(a, {C_Radar_Status: writer}, {C_Radar_Status: MatchedEndpoint(0)})
+    with pytest.raises(TimeoutError):
         a.wait_for_subscribers([C_Radar_Status], timeout=0.2)
-    writer.set(2)
+    writer.set(1)
     a.wait_for_subscribers([C_Radar_Status], timeout=1)
 
 
@@ -1151,6 +1158,25 @@ def test_an_idl_unit_talks_to_an_interface_unit_over_a_real_domain(manager):
         C_Radar_System_Target_Cmd, timeout=15,
         trigger_function=lambda: control.send_message(C_Radar_System_Target_Cmd(A_referenceNum=12)))
     assert command.A_referenceNum == 12
+
+
+@requires_license
+def test_a_unit_never_receives_its_own_samples(manager):
+    both = {"C_Radar_Status": "both"}
+    echo = manager.create("echo", idl_config(use_topics=both, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    peer = manager.create("peer", idl_config(use_topics=both, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    own: list = []
+    echo.handle_on_receive(C_Radar_Status, own.append)
+    peer.start()
+    echo.start()
+    echo.wait_for_subscribers(C_Radar_Status, timeout=15)
+
+    status = peer.receive_message(
+        C_Radar_Status, timeout=15,
+        trigger_function=lambda: echo.send_message(C_Radar_Status(A_rdrID=7)))
+    assert status.A_rdrID == 7
+    time.sleep(0.5)
+    assert own == []
 
 
 # --------------------------------------------------------------------------- #

@@ -735,9 +735,10 @@ the topic. An int is refused: DDS has no opcodes.
 once, so the sending unit is read off the SAMPLE: always
 `A_sourceID.A_systemId`, the sender's unit code (`A_sourceID` is the ICD's
 fixed `A_platformId: int32, A_systemId: int16, A_moduleId: int16` struct),
-falling back to the Interface when it lists exactly one publisher. A topic with
-several publishers -- or one this unit also publishes, since a participant
-hears its own writes -- must carry `A_sourceID`; the Interface is trusted, so
+falling back to the Interface when it lists exactly one publisher. A unit never
+receives its own samples, even on a topic it both publishes and subscribes: its
+participant ignores itself. A topic with several publishers must carry
+`A_sourceID`; the Interface is trusted, so
 check this offline with `core/tools/validate_interface.py`. A sample from a peer the
 Interface does not list as publishing that topic is warned about once and
 dropped.

@@ -376,6 +376,8 @@ class DdsConnection(Connection):
                 f"publish()/subscribe() before start()")
         # Participant QoS (transports, discovery peers) can only be set at construction.
         self._participant = dds.DomainParticipant(self._dds.domain_id, self._participant_qos())
+        # A topic we both publish and subscribe must not hand us back our own samples.
+        self._participant.ignore_participant(self._participant.instance_handle)
         for spec in self._dds.topics:
             self._create_entities(self._participant, spec)
         _live_connections += 1
@@ -393,12 +395,12 @@ class DdsConnection(Connection):
 
     def _topic_matched(self, spec: TopicSpec) -> bool:
         """Whether `spec`'s writer and reader each have every match the Interface implies.
-        Publishing AND subscribing a topic adds one: our own writer matches our own reader."""
+        Our own writer never matches our own reader (`ignore_participant` in `_do_start`)."""
         writer, reader = self._writers.get(spec.name), self._readers.get(spec.name)
-        writer_needs = len(spec.subscribers) + spec.subscribes
+        writer_needs = len(spec.subscribers)
         if writer is not None and writer.publication_matched_status.current_count < writer_needs:
             return False
-        reader_needs = len(spec.publishers) + spec.publishes
+        reader_needs = len(spec.publishers)
         return reader is None or reader.subscription_matched_status.current_count >= reader_needs
 
     def _refresh_peers(self) -> None:
@@ -435,20 +437,19 @@ class DdsConnection(Connection):
         """
         if isinstance(topics, (type, str)) or not isinstance(topics, Iterable):
             topics = (topics,)
-        needs: dict[str, int] = {}
+        names: list[str] = []
         for topic in topics:
             spec = self._dds.topic_for(topic)
             if not spec.publishes:
                 raise ValueError(
                     f"{self._dds.unit} does not publish {spec.name!r}, so it "
                     f"has no DataWriter to be subscribed")
-            # Our own reader always matches our own writer.
-            needs[spec.name] = 1 + spec.subscribes
+            names.append(spec.name)
 
         def all_subscribed() -> bool:
-            for name, count in needs.items():
+            for name in names:
                 writer = self._writers.get(name)
-                if writer is None or writer.publication_matched_status.current_count < count:
+                if writer is None or writer.publication_matched_status.current_count < 1:
                     return False
             return True
 

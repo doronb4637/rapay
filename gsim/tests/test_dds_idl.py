@@ -51,6 +51,8 @@ def test_topics_lists_every_c_class_of_every_file(client):
     assert STATUS in names and "C_Navigation_Resource" in names
     assert all(name.startswith("C_") for name in names)
     assert body["system"] == "Radar_PSM+Navigation_PSM"
+    files = {topic["name"]: topic["file"] for topic in body["topics"]}
+    assert files[STATUS] == "Radar_PSM" and files["C_Navigation_Resource"] == "Navigation_PSM"
 
 
 def test_topics_of_a_missing_file_is_404(client):

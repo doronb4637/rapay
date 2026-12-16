@@ -2,7 +2,7 @@
  * The topics of a `dds_idl` connection: one row per `C_*` topic of its pyIdl
  * files, with a Subscribe and a Publish switch each.
  *
- * Edits a local copy of `value` ({class name: 'both' | 'publish' | 'subscribe'
+ * Rows are grouped under the file that defines them. Edits a local copy of `value` ({class name: 'both' | 'publish' | 'subscribe'
  * | 'off'}); Done hands it back, Cancel drops it. Nothing reaches the server
  * until the connection modal's own Save.
  */
@@ -51,10 +51,17 @@ export default function DdsTopicsModal({ topics, value, onDone, onClose }) {
           <span className="text-center">Publish</span>
         </div>
         <ul className="min-h-0 flex-1 overflow-y-auto px-4 py-1">
-          {shown.map((topic) => {
+          {shown.map((topic, index) => {
             const direction = DIRECTION[draft[topic.name] ?? 'off'];
+            const firstOfFile = index === 0 || shown[index - 1].file !== topic.file;
             return (
-              <li key={topic.name} className="grid grid-cols-[1fr_5rem_5rem] items-center py-1.5">
+              <React.Fragment key={topic.name}>
+              {firstOfFile && (
+                <li className="mt-1 border-b border-slate-800 pb-1 pt-2 font-mono text-meta font-semibold text-slate-400">
+                  {topic.file}
+                </li>
+              )}
+              <li className="grid grid-cols-[1fr_5rem_5rem] items-center py-1.5">
                 <span className="truncate font-mono text-body text-slate-200" title={topic.type_name}>
                   {topic.name}
                 </span>
@@ -68,6 +75,7 @@ export default function DdsTopicsModal({ topics, value, onDone, onClose }) {
                   </span>
                 ))}
               </li>
+              </React.Fragment>
             );
           })}
           {shown.length === 0 && (

@@ -59,11 +59,13 @@ def namespace(dds: DdsUnitConfig) -> str:
 
 
 def idl_topics(files: list[str]) -> dict[str, Any]:
-    """Every `C_*` topic the pyIdl `files` define, for the Topics window."""
+    """Every `C_*` topic the pyIdl `files` define, for the Topics window, each
+    with the short name of the file that defines it."""
     dds = resolve_idl(files)
     return {
         "system": dds.system,
-        "topics": [{"name": cls.__name__, "type_name": cls.type_support.type_name}
+        "topics": [{"name": cls.__name__, "type_name": cls.type_support.type_name,
+                    "file": cls.__module__.rpartition(".")[2]}
                    for cls in dds.idl_classes],
     }
 
