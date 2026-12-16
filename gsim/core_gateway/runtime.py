@@ -232,14 +232,23 @@ class ConnectionRecord:
         return getattr(self.parsed, "dds", None)
 
     @property
+    def is_idl(self) -> bool:
+        """A `dds_idl` connection: no unit code, no peers, routes keyed by None."""
+        return self.dds is not None and dds_topics.is_idl(self.dds)
+
+    @property
     def own_unit_code(self) -> int:
         if self.parsed is None:
             return self.config["unitCode"]
-        return self.parsed.unitCode
+        # The UI and the schema routes take an int; an IDL unit has no code.
+        return 0 if self.is_idl else self.parsed.unitCode
 
     def peers(self) -> dict[str, int]:
         """Configured peer name -> that peer's unit code. This mapping is what
-        lets a received message be labelled with the SENDER's defined name."""
+        lets a received message be labelled with the SENDER's defined name.
+        An IDL connection has one pseudo-peer, `dds.IDL_PEER`."""
+        if self.is_idl:
+            return {dds_topics.IDL_PEER: 0}
         if self.parsed is None:
             connections = self.config.get("connections", {})
             return {name: connected_unit["unitCode"] for name, connected_unit in connections.items()}
@@ -263,6 +272,10 @@ class ConnectionRecord:
     # Routes and the send path ask the record, never IRS or DDS directly, so
     # neither has to know which protocol a connection speaks. For IRS a route
     # key is an int opcode; for DDS it is the topic name.
+    def core_unit(self, unit_name: str | None) -> str | None:
+        """The `unit_name` core takes: None for an IDL connection's pseudo-peer."""
+        return None if self.is_idl else unit_name
+
     def parse_route(self, raw: int | str) -> int | str:
         """A route key as it arrives over HTTP (a path segment is always text)."""
         if self.dds is not None:
@@ -291,7 +304,8 @@ class ConnectionRecord:
         """The form schema for one message we send."""
         if self.dds is not None:
             spec = self._topic(op_code)
-            return dds_topics.describe_topic(spec.sample_type, self.own_unit_code, self.dds.interface)
+            return dds_topics.describe_topic(spec.sample_type, self.own_unit_code,
+                                             dds_topics.namespace(self.dds))
         return message_registry.message_schema(self.own_unit_code, op_code, self.interface_for(unit_name))
 
     def incoming_schema(self, op_code: int | str, unit_name: str) -> dict[str, Any]:
@@ -299,14 +313,14 @@ class ConnectionRecord:
         peer_code = self.peers()[unit_name]
         if self.dds is not None:
             spec = self._topic(op_code)
-            return dds_topics.describe_topic(spec.sample_type, peer_code, self.dds.interface)
+            return dds_topics.describe_topic(spec.sample_type, peer_code, dds_topics.namespace(self.dds))
         return message_registry.message_schema(peer_code, op_code, self.interface_for(unit_name))
 
     def prepare(self, unit_name: str, op_code: int | str, payload: dict[str, Any] | None) -> Prepared:
         """A form payload -> a message ready for `send_message`."""
         if self.dds is not None:
             spec = self._topic(op_code)
-            return dds_topics.prepare_sample(spec.sample_type, self.dds.interface, payload)
+            return dds_topics.prepare_sample(spec.sample_type, dds_topics.namespace(self.dds), payload)
         # Scoped by the DESTINATION: our own unit code is the same for every
         # peer, so it alone cannot say which link's layout this opcode means.
         return prepare_message(self.own_unit_code, op_code, self.interface_for(unit_name), payload)
@@ -393,7 +407,7 @@ class PreparedSend:
     def fire(self) -> LogEntry:
         """Send it and log it. `_log` filters only RECEIVED messages, so a sent
         entry is never `None`."""
-        self.record.unit.send_message(self.message, self.unit_name)
+        self.record.unit.send_message(self.message, self.record.core_unit(self.unit_name))
         return self.runtime._log(  # type: ignore[return-value]
             self.record, "sent", self.record.name, self.record.own_unit_code,
             self.op_code, self.message_name, self.payload, None,
@@ -967,7 +981,8 @@ class GSimRuntime:
         however many behaviours are watching, the same arrangement the receive
         callbacks already use.
         """
-        for unit_name in record.peers():
+        # An IDL connection has no units, so nothing ever connects.
+        for unit_name in ({} if record.is_idl else record.peers()):
             record.unit.handle_on_connect(
                 self._make_connect_callback(record, unit_name), unit_name=unit_name)
         self._install_receive_handlers(record)
@@ -976,9 +991,10 @@ class GSimRuntime:
         """Release everything `_install_handlers` registered. Callbacks core
         already dropped are skipped by core's `stop_on_*`."""
         for unit_name in record.peers():
-            record.unit.stop_on_connect(unit_name)
+            if not record.is_idl:
+                record.unit.stop_on_connect(unit_name)
             for summary in record.incoming(unit_name):
-                record.unit.stop_on_receive(summary["op_code"], unit_name)
+                record.unit.stop_on_receive(summary["op_code"], record.core_unit(unit_name))
 
     def _make_connect_callback(self, record: ConnectionRecord,
                                unit_name: str) -> Callable[[str], None]:
@@ -1033,7 +1049,7 @@ class GSimRuntime:
                         record, unit_name, peer_code, op_code, summary["name"],
                         summary.get("namespace"),
                     ),
-                    unit_name=unit_name,
+                    unit_name=record.core_unit(unit_name),
                 )
             except RuntimeError:
                 # Core's "route already has an on-receive callback".

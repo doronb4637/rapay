@@ -1,0 +1,111 @@
+"""
+DDS connections made from pyIdl files (`dds_idl`) instead of an Interface,
+through the same API routes the connection modal and Messages panel call.
+"""
+from __future__ import annotations
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from gsim.api.app import create_app
+from gsim.core_gateway import runtime as runtime_module
+from gsim.core_gateway.runtime import GSimRuntime
+
+# Dotted, as core's own tests load them: one process may name a pyIdl folder one way only.
+IDL = "core.DDS.pyIdl.Radar_PSM"
+OTHER_IDL = "core.DDS.pyIdl.Navigation_PSM"
+STATUS = "C_Radar_Status"
+
+
+def wait_for(condition, timeout: float = 10.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    runtime = GSimRuntime()
+    monkeypatch.setattr(runtime_module, "_runtime", runtime)
+    try:
+        yield TestClient(create_app())
+    finally:
+        runtime.shutdown()
+
+
+def create(client, name, use_topics, idl=(IDL,), autostart=False):
+    return client.post("/api/connections", json={
+        "name": name, "protocol": "dds", "dds_idl": list(idl),
+        "use_topics": use_topics, "autostart": autostart,
+    })
+
+
+def test_topics_lists_every_c_class_of_every_file(client):
+    body = client.get("/api/dds/topics", params={"idl": [IDL, OTHER_IDL]}).json()
+    names = [topic["name"] for topic in body["topics"]]
+    assert STATUS in names and "C_Navigation_Resource" in names
+    assert all(name.startswith("C_") for name in names)
+    assert body["system"] == "Radar_PSM+Navigation_PSM"
+
+
+def test_topics_of_a_missing_file_is_404(client):
+    response = client.get("/api/dds/topics", params={"idl": ["nowhere/Missing_PSM.py"]})
+    assert response.status_code == 404
+
+
+def test_an_idl_connection_has_one_any_peer_and_saves_use_topics(client):
+    assert create(client, "Idl", {STATUS: "both"}).status_code == 201
+    connection = client.get("/api/connections/Idl").json()
+    assert connection["config"] == {"protocol": "dds", "dds_idl": [IDL], "use_topics": {STATUS: "both"}}
+    assert connection["peers"] == [{"name": "any", "unit_code": 0}]
+    assert [row["name"] for row in client.get("/api/connections/Idl/messages",
+                                              params={"unit_name": "any"}).json()] == [STATUS]
+    incoming = client.get("/api/connections/Idl/incoming").json()
+    assert [(row["unit_name"], row["name"]) for row in incoming] == [("any", STATUS)]
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"dds_idl": [IDL], "use_topics": {}}, "at least one topic"),
+    ({"dds_idl": [IDL], "use_topics": {STATUS: "both"}, "dds_interface": "x.py"}, "one or the other"),
+    ({"dds_idl": ["  "], "use_topics": {STATUS: "both"}}, "names no pyIdl file"),
+    ({"dds_interface": "x.py", "unit": "U", "use_topics": {STATUS: "both"}}, "use_topics needs dds_idl"),
+])
+def test_a_bad_idl_config_is_refused(client, body, reason):
+    response = client.post("/api/connections", json={"name": "Bad", "protocol": "dds", **body})
+    assert response.status_code == 422
+    assert reason in response.text
+
+
+@pytest.mark.slow
+def test_a_sample_sent_by_one_idl_connection_is_received_by_another(client):
+    assert create(client, "Sub", {STATUS: "subscribe"}, autostart=True).status_code == 201
+    assert create(client, "Pub", {STATUS: "publish"}, autostart=True).status_code == 201
+    assert wait_for(lambda: client.get("/api/connections/Pub").json()["running"])
+    assert client.get("/api/connections/Pub").json()["active_units"] == ["any"]
+
+    def received():
+        return client.get("/api/connections/Sub/logs/received").json()
+
+    deadline = time.monotonic() + 10
+    while not received() and time.monotonic() < deadline:
+        response = client.post("/api/connections/Pub/send", json={
+            "unit_name": "any", "op_code": _type_name(client), "payload": {}})
+        assert response.status_code == 200, response.text
+        time.sleep(0.3)
+    entry = received()[0]
+    assert entry["unit_name"] == "any"
+    assert entry["namespace"] == f"idl:{IDL}"
+    schema = client.get(f"/api/schema/{entry['unit_code']}/{entry['op_code']}",
+                        params={"namespace": entry["namespace"]})
+    assert schema.status_code == 200, schema.text
+    assert schema.json()["name"] == STATUS
+
+
+def _type_name(client) -> str:
+    rows = client.get("/api/connections/Pub/messages", params={"unit_name": "any"}).json()
+    return rows[0]["op_code"]

@@ -103,6 +103,8 @@ export const api = {
   // offers choices instead of asking for a unit name to be typed.
   ddsDefaults: () => request('/api/dds/defaults'),
   ddsUnits: (iface) => request(`/api/dds/units${query({ interface: iface })}`),
+  ddsTopics: (files) =>
+    request(`/api/dds/topics?${new URLSearchParams(files.map((file) => ['idl', file]))}`),
 
   // Filesystem, for the in-app picker used when no native dialog exists
   // (`--server` + browser tab). The server browses because the browser refuses

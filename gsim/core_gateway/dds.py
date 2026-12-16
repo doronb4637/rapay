@@ -28,6 +28,7 @@ from core.connections.dds_config import (
     DdsUnitConfig,
     TopicSpec,
     load_dds_interface,
+    resolve_idl,
 )
 
 from .payloads import Prepared
@@ -37,6 +38,34 @@ from .routekey import topic_label
 def dds_defaults() -> dict[str, Any]:
     """What core uses when a DDS config leaves these out."""
     return {"domain_id": DEFAULT_DOMAIN_ID, "qos_file": str(DEFAULT_QOS_FILE)}
+
+
+#: How a log entry's `namespace` marks a `dds_idl` connection, whose
+#: `DdsUnitConfig.interface` is its pyIdl files joined by ", ".
+IDL_NAMESPACE_PREFIX = "idl:"
+#: The one pseudo-peer an IDL connection shows: it has no units, so core keys
+#: every route `(None, topic)`. `ConnectionRecord.core_unit` maps it back.
+IDL_PEER = "any"
+
+
+def is_idl(dds: DdsUnitConfig) -> bool:
+    """Whether `dds` came from `dds_idl` rather than an Interface."""
+    return dds.idl_classes is not None
+
+
+def namespace(dds: DdsUnitConfig) -> str:
+    """What a log entry carries so `topic_class` can find the topic again."""
+    return IDL_NAMESPACE_PREFIX + dds.interface if is_idl(dds) else dds.interface
+
+
+def idl_topics(files: list[str]) -> dict[str, Any]:
+    """Every `C_*` topic the pyIdl `files` define, for the Topics window."""
+    dds = resolve_idl(files)
+    return {
+        "system": dds.system,
+        "topics": [{"name": cls.__name__, "type_name": cls.type_support.type_name}
+                   for cls in dds.idl_classes],
+    }
 
 
 def _interface_units(interface: str) -> dict[str, Any]:
@@ -68,6 +97,12 @@ def dds_units(interface: str) -> dict[str, Any]:
 def topic_class(interface: str, topic: str) -> type:
     """The class carrying `topic` in an Interface -- the lookup a log entry's
     schema needs, since it carries only the interface and the topic name."""
+    if interface.startswith(IDL_NAMESPACE_PREFIX):
+        files = interface[len(IDL_NAMESPACE_PREFIX):].split(", ")
+        for cls in resolve_idl(files).idl_classes:
+            if cls.type_support.type_name == topic:
+                return cls
+        raise KeyError(f"dds_idl {files} has no topic {topic!r}")
     for unit in _interface_units(interface).values():
         for cls in (*unit.publish, *unit.subscribe):
             if cls.type_support.type_name == topic:
@@ -89,11 +124,11 @@ def _summary(spec: TopicSpec, unit_code: int, interface: str) -> dict[str, Any]:
 
 def outgoing(dds: DdsUnitConfig, unit_name: str | None) -> list[dict[str, Any]]:
     """Topics this unit publishes that `unit_name` subscribes (all published
-    topics when `unit_name` is None)."""
+    topics when `unit_name` is None, or for an IDL connection's one pseudo-peer)."""
     return [
-        _summary(spec, dds.unit_code, dds.interface)
+        _summary(spec, dds.unit_code or 0, namespace(dds))
         for spec in dds.topics
-        if spec.publishes and (unit_name is None or unit_name in spec.subscribers)
+        if spec.publishes and (unit_name is None or is_idl(dds) or unit_name in spec.subscribers)
     ]
 
 
@@ -104,12 +139,13 @@ def incoming(dds: DdsUnitConfig, unit_name: str, unit_code: int) -> list[dict[st
     Core has one receive route per topic, whichever side published (Interface
     units are sides, not real senders), and keys it by that first publisher. So
     each topic appears once across all peers, and the receive handlers, filters
-    and behaviours built from this list get exactly one route per topic.
+    and behaviours built from this list get exactly one route per topic. An IDL
+    connection lists every subscribed topic under its one pseudo-peer.
     """
     return [
-        _summary(spec, unit_code, dds.interface)
+        _summary(spec, unit_code, namespace(dds))
         for spec in dds.topics
-        if spec.subscribes and spec.publishers[:1] == (unit_name,)
+        if spec.subscribes and (is_idl(dds) or spec.publishers[:1] == (unit_name,))
     ]
 
 

@@ -44,6 +44,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - `ConnectionRecord` is the protocol seam: routes and the send path call `outgoing`/`incoming`/`outgoing_schema`/`incoming_schema`/`prepare`/`parse_route` and never branch on protocol. Unit code and peers are read from core's parsed config, never the raw dict (a DDS config names neither).
 - `core_gateway/dds.py` is the only GSim module that touches `rti`, and only lazily. Schemas come from `type_support.dynamic_type` (bounds and dimensions live only there); samples go through Connext's JSON codec, so dataclass defaults own absence. Compare `TypeKind`s with `==`: it is unhashable and `in` returns False.
 - DDS schemas add `string` and `bool` kinds, mark sequences `sequence: true`, and set `byte_view: false` (CDR is not the IRS layout the byte ruler mirrors). A DDS log entry's `namespace` is its Interface path.
+- IDL mode (`dds_idl` + `use_topics`, no Interface): core has no units, so `ConnectionRecord` shows one pseudo-peer `dds.IDL_PEER` (`"any"`, unit code 0) and `core_unit()` maps it back to core's `None`; no on-connect handlers. Its log `namespace` is `idl:<files>`. The modal always saves an explicit `use_topics` map, leaving out topics with both switches off; `GET /api/dds/topics` feeds the Topics window (`DdsTopicsModal.jsx`).
 - `DdsConnectionCreate.to_core_config` omits `domain_id`/`qos_file` equal to core's defaults, so a saved session does not pin one install's absolute QoS path.
 
 ### Runtime
@@ -64,7 +65,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - `index.html` is served `no-store` (`_WebFiles` in `api/app.py`) so a stale shell cannot pin old asset hashes.
 
 ### API contract
-- `ConnectionCreate` is a union discriminated on `protocol`: `IrsConnectionCreate` (tcp/udp/multicast) or `DdsConnectionCreate` (`dds_interface`, `unit`, optional `domain_id`/`qos_file`/`qos_profile`).
+- `ConnectionCreate` is a union discriminated on `protocol`: `IrsConnectionCreate` (tcp/udp/multicast) or `DdsConnectionCreate` (`dds_interface` + `unit`, or `dds_idl` + `use_topics`; optional `domain_id`/`qos_file`/`qos_profile`).
 - `IrsConnectionCreate.structures` is `min_length=1` (core requires it too and checks peer names/codes against it; the API edge gives the modal field-level errors). `_check_consistency` front-runs duplicate peer unit codes and an invalid `side` for the protocol.
 - `to_core_config()` always passes a dict to `ConnectionManager.create()`, never a config name string.
 - Create/edit modal narrows core on purpose: remote IP hidden for listening endpoints (pinned to `"0.0.0.0"`; Multicast keeps it as the group address), `Structures` always on the peer except multicast, and per-peer echo fields are explicit on `PeerSpec`.

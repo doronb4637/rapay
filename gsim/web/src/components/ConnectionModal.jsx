@@ -11,6 +11,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, FolderOpen, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import { Badge, Button, Field, IconButton, Input, PathInput, Select, cx, sideLabel } from './ui';
 import FilePickerModal from './FilePickerModal';
+import DdsTopicsModal from './DdsTopicsModal';
 import { api } from '../api';
 import { hex } from '../lib/format';
 
@@ -26,7 +27,8 @@ const SIDES = {
   multicast: ['receiver', 'sender'],
 };
 // DDS has no side: a node is one unit of a DDS Interface, and what it
-// publishes and subscribes is the Interface's to say.
+// publishes and subscribes is the Interface's to say -- or, in IDL mode, the
+// pyIdl files' topics it picks.
 const PROTOCOLS = [...Object.keys(SIDES), 'dds'];
 
 // Echo is a point-to-point heartbeat; core arms it per connected peer. It has
@@ -68,6 +70,9 @@ const BLANK = {
   echo_opcode: '', echo_interval: '', echo_timeout: '',
   // DDS. Blank domain/QoS are filled with core's defaults once fetched.
   dds_interface: '', unit: '', domain_id: '', qos_file: '', qos_profile: '',
+  // DDS IDL mode: pyIdl files and {topic: 'both'|'publish'|'subscribe'|'off'};
+  // null until the first catalogue load fills it.
+  dds_mode: 'interface', dds_idl: [''], use_topics: null,
 };
 
 const canBrowseQos = () => typeof window !== 'undefined' && !!window.pywebview?.api?.browse_qos_file;
@@ -220,6 +225,57 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
   }, [isDds, ddsInterface]);
   const chosenUnit = ddsUnits?.units.find((u) => u.name === form.unit) ?? null;
 
+  // DDS IDL mode: every topic of the pyIdl files, refetched when the list changes.
+  const isIdl = isDds && form.dds_mode === 'idl';
+  const [idlTopics, setIdlTopics] = useState(null);
+  const [idlError, setIdlError] = useState(null);
+  const [idlLoading, setIdlLoading] = useState(false);
+  const [topicsOpen, setTopicsOpen] = useState(false);
+  // A saved map (Edit) leaves out topics that were off; after the first load
+  // a missing topic is a new one, which starts on both.
+  const idlSeeded = useRef(false);
+  const idlFiles = form.dds_idl.map((file) => file.trim()).filter(Boolean);
+  const idlKey = idlFiles.join('\n');
+  useEffect(() => {
+    if (!isIdl || !idlFiles.length) {
+      setIdlTopics(null);
+      setIdlError(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setIdlLoading(true);
+      api.ddsTopics(idlFiles).then(
+        (result) => {
+          if (cancelled) return;
+          setIdlTopics(result.topics);
+          setIdlError(null);
+          setForm((f) => {
+            const missing = !idlSeeded.current && f.use_topics ? 'off' : 'both';
+            idlSeeded.current = true;
+            const next = {};
+            for (const topic of result.topics) next[topic.name] = f.use_topics?.[topic.name] ?? missing;
+            return { ...f, use_topics: next };
+          });
+        },
+        (err) => {
+          if (cancelled) return;
+          setIdlTopics(null);
+          setIdlError(err.message);
+        },
+      ).finally(() => !cancelled && setIdlLoading(false));
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isIdl, idlKey]);
+  const idlCounts = Object.values(form.use_topics ?? {}).reduce(
+    (counts, direction) => ({
+      publish: counts.publish + (direction === 'both' || direction === 'publish'),
+      subscribe: counts.subscribe + (direction === 'both' || direction === 'subscribe'),
+    }),
+    { publish: 0, subscribe: 0 },
+  );
+
   useEffect(() => {
     const onKey = (event) => event.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -240,7 +296,9 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
   const [picking, setPicking] = useState(null);
 
   const applyStructurePath = (path, { index, peerIndex, field }) => {
-    if (field) {
+    if (field === 'dds_idl') {
+      set('dds_idl', form.dds_idl.map((s, i) => (i === index ? path : s)));
+    } else if (field) {
       set(field, path);
     } else if (peerIndex === null) {
       set('structures', form.structures.map((s, i) => (i === index ? path : s)));
@@ -263,20 +321,21 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
   };
 
   /** The DDS Interface is a `.py` like a structures file; the QoS file is XML. */
-  const browseForDdsFile = async (field) => {
+  const browseForDdsFile = async (field, index = null) => {
     const isQos = field === 'qos_file';
-    const startPath = directoryOf(form[field]);
+    const startPath = directoryOf(index === null ? form[field] : form[field][index]);
     try {
       if (isQos && canBrowseQos()) {
         const path = await window.pywebview.api.browse_qos_file(form.qos_file || null);
         if (path) set(field, path);
       } else if (!isQos && canBrowse) {
         const path = await window.pywebview.api.browse_structures_file();
-        if (path) set(field, path);
+        if (path) applyStructurePath(path, { index, field });
       } else {
         setPicking({
-          field, startPath, suffix: isQos ? '.xml' : '.py',
-          title: isQos ? 'Select a DDS QoS file' : 'Select a DDS Interface',
+          field, index, startPath, suffix: isQos ? '.xml' : '.py',
+          title: isQos ? 'Select a DDS QoS file'
+            : field === 'dds_idl' ? 'Select a pyIdl file' : 'Select a DDS Interface',
         });
       }
     } catch (err) {
@@ -300,8 +359,16 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
     }));
 
   const submitDds = async () => {
-    if (!form.unit) {
+    if (!isIdl && !form.unit) {
       return setError(ddsError ?? 'Pick a DDS Interface, then the unit this connection is.');
+    }
+    const useTopics = Object.fromEntries(
+      Object.entries(form.use_topics ?? {}).filter(([, direction]) => direction !== 'off'));
+    if (isIdl && !idlTopics) {
+      return setError(idlError ?? 'Add a pyIdl file and wait for its topics to load.');
+    }
+    if (isIdl && !Object.keys(useTopics).length) {
+      return setError('Pick at least one topic to publish or subscribe.');
     }
     const domain = String(form.domain_id).trim();
     if (domain !== '' && !/^\d+$/.test(domain)) {
@@ -313,8 +380,9 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
       await onSubmit({
         name: form.name,
         protocol: 'dds',
-        dds_interface: ddsInterface,
-        unit: form.unit,
+        ...(isIdl
+          ? { dds_idl: idlFiles, use_topics: useTopics }
+          : { dds_interface: ddsInterface, unit: form.unit }),
         domain_id: domain === '' ? null : Number(domain),
         qos_file: String(form.qos_file ?? '').trim() || null,
         qos_profile: String(form.qos_profile ?? '').trim() || null,
@@ -377,7 +445,9 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
     }
 
     // The form state carries the DDS fields too; IrsConnectionCreate forbids extra keys.
-    const { dds_interface, unit, domain_id, qos_file, qos_profile, ...irsForm } = form;
+    const {
+      dds_interface, unit, domain_id, qos_file, qos_profile, dds_mode, dds_idl, use_topics, ...irsForm
+    } = form;
     setBusy(true);
     setError(null);
     try {
@@ -506,8 +576,54 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
             {isDds && (
               <Section
                 title="DDS"
-                hint="the Interface decides our unit code, our peers and our topics"
+                hint={isIdl
+                  ? 'no Interface: pick the pyIdl files and the topics this node uses'
+                  : 'the Interface decides our unit code, our peers and our topics'}
               >
+                <ModeSwitch value={form.dds_mode} onChange={(mode) => set('dds_mode', mode)} />
+                {isIdl ? (<>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-meta font-medium text-slate-500">pyIdl files</span>
+                  {form.dds_idl.map((entry, index) => (
+                    <div key={index} className="flex items-end gap-2">
+                      <Field>
+                        <PathInput
+                          value={entry} required placeholder="C:\path\to\pyIdl\Radar_PSM.py"
+                          onChange={(e) => set('dds_idl', form.dds_idl.map((s, i) => (i === index ? e.target.value : s)))}
+                        />
+                      </Field>
+                      <IconButton
+                        icon={FolderOpen} title="Browse for a pyIdl file"
+                        onClick={() => browseForDdsFile('dds_idl', index)}
+                      />
+                      <IconButton
+                        icon={Trash2} title="Remove file" variant="danger"
+                        disabled={form.dds_idl.length === 1}
+                        onClick={() => set('dds_idl', form.dds_idl.filter((_, i) => i !== index))}
+                      />
+                    </div>
+                  ))}
+                  <div>
+                    <AddButton onClick={() => set('dds_idl', [...form.dds_idl, ''])}>Add IDL file</AddButton>
+                  </div>
+                </div>
+                {idlError && (
+                  <p className="font-mono text-body text-rose-300">{idlError}</p>
+                )}
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-meta text-slate-500">
+                    {idlLoading ? 'loading…'
+                      : idlTopics ? `${idlTopics.length} topics · ${idlCounts.publish} publish · ${idlCounts.subscribe} subscribe`
+                        : 'no topics yet'}
+                  </span>
+                  <Button
+                    className="ml-auto" disabled={!idlTopics || idlLoading}
+                    onClick={() => setTopicsOpen(true)}
+                  >
+                    Topics…
+                  </Button>
+                </div>
+                </>) : (<>
                 <div className="flex items-end gap-2">
                   <Field label="DDS Interface">
                     <PathInput
@@ -545,6 +661,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                     subscribes {chosenUnit.subscribe.join(', ') || '—'}
                   </p>
                 )}
+                </>)}
                 <div className="flex items-end gap-2">
                   <Field label="Domain ID" className="max-w-24">
                     <Input
@@ -730,6 +847,14 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
 
       {/* Browser-mode fallback for Browse. Rendered inside this modal so it
           layers above it; the desktop shell never reaches here. */}
+      {topicsOpen && (
+        <DdsTopicsModal
+          topics={idlTopics}
+          value={form.use_topics}
+          onDone={(next) => { set('use_topics', next); setTopicsOpen(false); }}
+          onClose={() => setTopicsOpen(false)}
+        />
+      )}
       {picking && (
         <FilePickerModal
           mode="open"
@@ -740,6 +865,26 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
           onClose={() => setPicking(null)}
         />
       )}
+    </div>
+  );
+}
+
+/** The DDS Interface | IDL segmented switch. */
+function ModeSwitch({ value, onChange }) {
+  return (
+    <div className="inline-flex self-start rounded-md border border-slate-700 bg-slate-950/60 p-0.5">
+      {[['interface', 'Interface'], ['idl', 'IDL']].map(([mode, label]) => (
+        <button
+          key={mode} type="button" aria-pressed={value === mode}
+          onClick={() => onChange(mode)}
+          className={cx(
+            'rounded px-3 py-1 text-meta font-medium transition-colors',
+            value === mode ? 'bg-slate-700 text-slate-100' : 'text-slate-400 hover:text-slate-200',
+          )}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
