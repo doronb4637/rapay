@@ -123,7 +123,7 @@ export default function MessagesTable({
                     type="button"
                     onClick={() => onCompose(message.op_code)}
                     className={cx(
-                      'group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left',
+                      'group flex w-full items-center gap-2 rounded-md px-2 py-1 text-left',
                       'transition-colors duration-100',
                       'focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500/70',
                       isActive
@@ -139,9 +139,6 @@ export default function MessagesTable({
                         )}
                       >
                         {message.name}
-                      </div>
-                      <div className="text-meta text-slate-500">
-                        {message.field_count} field{message.field_count === 1 ? '' : 's'}
                       </div>
                     </div>
                     {/* A schedule attached to this exact route. Shown here as

@@ -47,7 +47,7 @@ export function formatDelta(seconds, previousSeconds) {
 /** `0x1003` -- the form every IRS document and every log row uses. A DDS
  *  route key is a topic NAME, not a number, and passes through as-is. */
 export function hex(value, digits = 4) {
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string') return value.split('::').pop();
   return `0x${Number(value).toString(16).toUpperCase().padStart(digits, '0')}`;
 }
 

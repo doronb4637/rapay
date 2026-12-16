@@ -31,6 +31,7 @@ from core.connections.dds_config import (
 )
 
 from .payloads import Prepared
+from .routekey import topic_label
 
 
 def dds_defaults() -> dict[str, Any]:
@@ -79,8 +80,8 @@ def _summary(spec: TopicSpec, unit_code: int, interface: str) -> dict[str, Any]:
     return {
         "unit_code": unit_code,
         "op_code": spec.name,
-        "op_code_hex": spec.name,
-        "name": spec.name,
+        "op_code_hex": topic_label(spec.name),
+        "name": topic_label(spec.name),
         "field_count": len(spec.sample_type.type_support.dynamic_type.members()),
         "namespace": interface,
     }
@@ -201,7 +202,7 @@ def describe_topic(cls: type, unit_code: int, interface: str) -> dict[str, Any]:
     return {
         "unit_code": unit_code,
         "op_code": cls.type_support.type_name,
-        "name": cls.type_support.type_name,
+        "name": topic_label(cls.type_support.type_name),
         "doc": doc or None,
         "namespace": interface,
         # The UI's byte view mirrors the IRS layout; a CDR layout (alignment,
