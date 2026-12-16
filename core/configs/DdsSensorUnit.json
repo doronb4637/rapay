@@ -2,5 +2,5 @@
   "$schema": "./connection.schema.json",
   "protocol": "dds",
   "unit": "Radar",
-  "dds_interface": "core.DDS.Interfaces.Radar_PSM_interface"
+  "dds_interface": "core.DDS.Interfaces.Radar_PSM"
 }

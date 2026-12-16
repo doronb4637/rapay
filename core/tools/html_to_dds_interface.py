@@ -6,7 +6,7 @@ Usage::
     .venv/Scripts/python.exe -m core.tools.html_to_dds_interface <PSM.html> [...]
         [--interfaces-dir core/DDS/Interfaces]
 
-Each `<X>.html` becomes `<interfaces-dir>/<X>_interface.py`, whose topics come from `..pyIdl.<X>`:
+Each `<X>.html` becomes `<interfaces-dir>/<X>.py`, whose topics come from `..pyIdl.<X>`:
 
   * the "Unit Code" table gives one `DdsUnit` per row, named and coded as written;
   * each message's Source unit publishes `C_<message>`, its Destination unit subscribes it.
@@ -64,7 +64,7 @@ def generate(path: Path, interfaces_dir: Path) -> Path | None:
         body += (f"{unit} = DdsUnit(\n    unitCode=0x{code:02X},\n"
                  f"    publish=({''.join(c + ', ' for c in publish[unit]).rstrip()}),\n"
                  f"    subscribe=({''.join(c + ', ' for c in subscribe[unit]).rstrip()}),\n)\n\n")
-    out = interfaces_dir / f"{system}_interface.py"
+    out = interfaces_dir / f"{system}.py"
     out.write_text(body.rstrip() + "\n", encoding="utf-8")
     return out
 

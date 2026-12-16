@@ -33,7 +33,7 @@ The XML carries no units, so the Interface is written only when `--units` names 
 
 A topic is named by its struct name, or by `Module::Name` when the bare name is ambiguous.
 The Interface imports its topics as `..pyIdl.<file>`, so `--interface` belongs in a folder
-next to the `pyIdl` folder (see `core/DDS/Interfaces/Radar_PSM_interface.py`).
+next to the `pyIdl` folder (see `core/DDS/Interfaces/Radar_PSM.py`).
 """
 from __future__ import annotations
 

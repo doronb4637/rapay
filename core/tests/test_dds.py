@@ -42,13 +42,13 @@ from core.connections.dds_config import (DEFAULT_DOMAIN_ID, DEFAULT_QOS_FILE,  #
 from core.connections.handlers import UnitHandler, route  # noqa: E402
 from core.DDS import DdsUnit, register_idl_folder  # noqa: E402
 # The Interface first: it registers pyIdl/, whose rtiddsgen files import each other by bare name.
-import core.DDS.Interfaces.Radar_PSM_interface as radar_interface  # noqa: E402
+import core.DDS.Interfaces.Radar_PSM as radar_interface  # noqa: E402
 import core.DDS.pyIdl.LDM_Common as LDM_Common  # noqa: E402
 from core.DDS.pyIdl.Radar_PSM import C_Unified_Radar_Status, T_Identifier, C_Radar_System_Target_Cmd, C_Radar_Status  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 #: Dotted, spelled like this file's own topic import: the two must be one module.
-INTERFACE = "core.DDS.Interfaces.Radar_PSM_interface"
+INTERFACE = "core.DDS.Interfaces.Radar_PSM"
 #: The tests' own QoS file. DEFAULT_QOS_FILE is the deployment's, so its
 #: contents are not something a test may pin.
 QOS_FILE = str(Path(__file__).resolve().parent / "qos_fixture.xml")
@@ -204,11 +204,11 @@ def generated_copy(tmp_path: Path, idl_folder: str = "pyIdl") -> Path:
     interfaces, idl = tmp_path / "ICD" / "Interfaces", tmp_path / "ICD" / idl_folder
     interfaces.mkdir(parents=True)
     idl.mkdir()
-    source = (REPO_ROOT / "core" / "DDS" / "Interfaces" / "Radar_PSM_interface.py").read_text(encoding="utf-8")
-    (interfaces / "Radar_PSM_interface.py").write_text(source.replace("..pyIdl", f"..{idl_folder}"), encoding="utf-8")
+    source = (REPO_ROOT / "core" / "DDS" / "Interfaces" / "Radar_PSM.py").read_text(encoding="utf-8")
+    (interfaces / "Radar_PSM.py").write_text(source.replace("..pyIdl", f"..{idl_folder}"), encoding="utf-8")
     for file in (REPO_ROOT / "core" / "DDS" / "pyIdl").glob("*.py"):
         (idl / file.name).write_text(file.read_text(encoding="utf-8"), encoding="utf-8")
-    return interfaces / "Radar_PSM_interface.py"
+    return interfaces / "Radar_PSM.py"
 
 
 def test_the_interface_classes_are_the_ones_application_code_imports():
@@ -259,7 +259,7 @@ def test_one_idl_folder_under_two_package_names_is_refused(tmp_path, monkeypatch
     (path.parent / "second_interface.py").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     try:
-        importlib.import_module("ICD.Interfaces.Radar_PSM_interface")
+        importlib.import_module("ICD.Interfaces.Radar_PSM")
         with pytest.raises(ImportError, match="already imported as 'ICD.pyIdl'"):
             load_dds_interface(str(path.parent / "second_interface.py"))
     finally:
@@ -287,7 +287,7 @@ def test_one_file_is_one_module_object(tmp_path):
 def test_a_path_to_a_file_the_application_imported_is_refused():
     """The trap the dotted rule closes: one file under two names is two copies
     of every topic class. Refused, naming the dotted name to use instead."""
-    path = REPO_ROOT / "core" / "DDS" / "Interfaces" / "Radar_PSM_interface.py"
+    path = REPO_ROOT / "core" / "DDS" / "Interfaces" / "Radar_PSM.py"
     load_dds_interface(INTERFACE)
     with pytest.raises(ImportError, match=f"already imported as '{INTERFACE}'"):
         load_dds_interface(str(path))

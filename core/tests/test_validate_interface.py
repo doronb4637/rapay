@@ -179,7 +179,7 @@ def test_a_pair_to_a_unit_the_file_does_not_send_is_reported(tmp_path):
 # --------------------------------------------------------------------------- #
 DDS_PREAMBLE = """\
 import rti.types as idl
-import core.DDS.Interfaces.Radar_PSM_interface  # registers pyIdl/ before its topics are imported
+import core.DDS.Interfaces.Radar_PSM  # registers pyIdl/ before its topics are imported
 from core.DDS import DdsUnit
 from core.DDS.pyIdl.Radar_PSM import C_Radar_System_Target_Cmd, C_Radar_Status
 
@@ -199,7 +199,7 @@ def dds_problems(tmp_path: Path, body: str) -> str:
 
 def test_the_example_dds_interface_is_valid():
     pytest.importorskip("rti.connextdds", reason="RTI Connext Python API not installed")
-    assert validate("core.DDS.Interfaces.Radar_PSM_interface") == []
+    assert validate("core.DDS.Interfaces.Radar_PSM") == []
 
 
 def test_several_publishers_without_a_source_id_are_not_a_problem(tmp_path):

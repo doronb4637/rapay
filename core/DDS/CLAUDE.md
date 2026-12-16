@@ -37,5 +37,5 @@ What a DDS system is *described* in, as opposed to how a connection runs it. Dep
 ## Reference Codebases
 
 - Topic types: `core/DDS/pyIdl/Radar_PSM.py`.
-- Reference Interface: `core/DDS/Interfaces/Radar_PSM_interface.py`. Every `*_PSM_interface.py` is generated from its PSM HTML by `core/tools/html_to_dds_interface.py`.
+- Reference Interface: `core/DDS/Interfaces/Radar_PSM.py`. Every `*_PSM.py` is generated from its PSM HTML by `core/tools/html_to_dds_interface.py`.
 - Runtime behaviour (loader, routing, QoS, lifecycle): `core/connections/dds_config.py`, `core/connections/dds.py`, and `core/connections/CLAUDE.md`.

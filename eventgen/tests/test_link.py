@@ -165,7 +165,7 @@ def test_a_dds_config_is_refused_at_load_with_the_reason():
     than an unsupported transport."""
     # Dotted, as core's own DDS tests import it: a path load of an already-imported file raises.
     dds = {"protocol": "dds", "unit": "Radar",
-           "dds_interface": "core.DDS.Interfaces.Radar_PSM_interface"}
+           "dds_interface": "core.DDS.Interfaces.Radar_PSM"}
 
     with pytest.raises(ConfigError) as caught:
         LinkSpec("Sensor", dds)

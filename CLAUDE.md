@@ -59,5 +59,5 @@ Repo-root umbrella over `core/IRS`, `core/DDS`, `core/connections`+`core/tools`,
 - Dependency boundaries: `core/IRS/_alias.py`, `core/IRS/annotations.py`, `core/annotations.py`.
 - IRS architecture: `core/IRS/ARCHITECTURE.md`.
 - Structures-file examples: `core/IRS/Structures/Tiful/tiful_to_dtu.py`, `core/IRS/Structures/Test/test_messages.py`.
-- DDS Interface example: `core/DDS/Interfaces/Radar_PSM_interface.py`.
+- DDS Interface example: `core/DDS/Interfaces/Radar_PSM.py`.
 - Test layout and fixtures: `core/tests/README.md`, `core/tests/conftest.py`.
