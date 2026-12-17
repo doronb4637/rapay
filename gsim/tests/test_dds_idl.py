@@ -124,3 +124,20 @@ def test_a_derived_topic_shows_and_sends_its_base_fields():
     assert names[-1] == "A_detectionVideoAccuracy"
     prepared = dds.prepare_sample(optronics, "test", {"A_priority": 7, "A_opticalErrorRadius": 1.5})
     assert prepared.payload["A_priority"] == 7 and prepared.payload["A_opticalErrorRadius"] == 1.5
+
+
+@pytest.mark.slow
+def test_a_blank_time_of_data_generation_is_stamped_on_every_send(client):
+    assert create(client, "Pub", {STATUS: "publish"}, autostart=True).status_code == 201
+    assert wait_for(lambda: client.get("/api/connections/Pub").json()["running"])
+    sender = runtime_module.get_runtime().sender("Pub", "any", _type_name(client), {})
+    first = sender.fire().payload["A_timeOfDataGeneration"]
+    assert abs(first["A_seconds"] - time.time()) < 5
+    second = sender.fire().payload["A_timeOfDataGeneration"]
+    assert (second["A_seconds"], second["A_nanoseconds"]) > (first["A_seconds"], first["A_nanoseconds"])
+    assert sender.message.A_timeOfDataGeneration.A_nanoseconds == second["A_nanoseconds"]
+
+    given = {"A_timeOfDataGeneration": {"A_seconds": 5, "A_nanoseconds": 7}}
+    sent = client.post("/api/connections/Pub/send", json={
+        "unit_name": "any", "op_code": _type_name(client), "payload": given}).json()
+    assert sent["payload"]["A_timeOfDataGeneration"] == given["A_timeOfDataGeneration"]

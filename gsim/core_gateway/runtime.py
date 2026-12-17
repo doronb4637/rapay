@@ -403,14 +403,24 @@ class PreparedSend:
     message_name: str
     namespace: str | None
     payload: dict[str, Any]
+    stamp_time: bool = False
 
     def fire(self) -> LogEntry:
         """Send it and log it. `_log` filters only RECEIVED messages, so a sent
-        entry is never `None`."""
+        entry is never `None`. With `stamp_time`, `A_timeOfDataGeneration` is set
+        to the current time on every fire."""
+        payload = self.payload
+        if self.stamp_time:
+            now = wall_time()
+            stamp = self.message.A_timeOfDataGeneration
+            stamp.A_seconds = int(now)
+            stamp.A_nanoseconds = int((now - int(now)) * 1e9)
+            payload = {**payload, "A_timeOfDataGeneration": {
+                "A_seconds": stamp.A_seconds, "A_nanoseconds": stamp.A_nanoseconds}}
         self.record.unit.send_message(self.message, self.record.core_unit(self.unit_name))
         return self.runtime._log(  # type: ignore[return-value]
             self.record, "sent", self.record.name, self.record.own_unit_code,
-            self.op_code, self.message_name, self.payload, None,
+            self.op_code, self.message_name, payload, None,
             namespace=self.namespace, peer_name=self.unit_name,
         )
 
@@ -895,10 +905,13 @@ class GSimRuntime:
         """
         record = self.get(connection_name)
         prepared = record.prepare(unit_name, op_code, payload)
+        # A DDS time stamp left at 0,0 means "now": GSim fills it on every fire.
+        stamp = getattr(prepared.message, "A_timeOfDataGeneration", None)
         return PreparedSend(
             runtime=self, record=record, unit_name=unit_name, op_code=op_code,
             message=prepared.message, message_name=prepared.name,
             namespace=prepared.namespace, payload=prepared.payload,
+            stamp_time=stamp is not None and stamp.A_seconds == 0 and stamp.A_nanoseconds == 0,
         )
 
     def send(self, connection_name: str, unit_name: str, op_code: int | str,
