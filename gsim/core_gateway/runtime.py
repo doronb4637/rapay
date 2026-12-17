@@ -325,6 +325,11 @@ class ConnectionRecord:
         # peer, so it alone cannot say which link's layout this opcode means.
         return prepare_message(self.own_unit_code, op_code, self.interface_for(unit_name), payload)
 
+    def remote_endpoints(self) -> list[dict[str, Any]]:
+        """Each topic of this running DDS connection with its remote publisher and
+        subscriber counts. Raises `ConnectionError` when it is not running."""
+        return dds_topics.remote_endpoints(self.unit.participant, self.dds)
+
     def _topic(self, op_code: int | str) -> Any:
         spec = self.dds.topic_named(str(op_code))
         if spec is None:

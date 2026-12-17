@@ -169,6 +169,29 @@ class DdsConnection(Connection):
             self._dds.qos_file.name, self._dds.qos_profile or "default profile")
 
     @property
+    def participant(self) -> dds.DomainParticipant:
+        """
+        The live `DomainParticipant` this unit joined the domain with, for DDS
+        work this class does not wrap. Everything core created hangs off it:
+
+            radar.participant.implicit_publisher.find_datawriter_by_topic_name("P_Radar_PSM::C_Radar_Status")
+            radar.participant.implicit_subscriber.find_datareader_by_topic_name(...)
+            radar.participant.publication_reader    # every remote DataWriter discovery has seen
+            radar.participant.subscription_reader   # every remote DataReader discovery has seen
+
+        The two builtin discovery readers hold everything discovered since
+        `start()`, whenever you first read them. The participant ignores
+        itself, so this unit's own writers and readers never appear in them.
+
+        The connection owns it: do not close it or the entities core created.
+        A new participant is made on every `start()`. Raises `ConnectionError`
+        before `start()` and after `close()`.
+        """
+        if self._participant is None:
+            raise ConnectionError(f"DDS unit {self._dds.unit} is not started: start() it first")
+        return self._participant
+
+    @property
     def _is_idl(self) -> bool:
         """Whether this unit was configured by a pyIdl file (`dds_idl`), not an Interface."""
         return self._dds.idl_classes is not None
@@ -376,6 +399,8 @@ class DdsConnection(Connection):
                 f"publish()/subscribe() before start()")
         # Participant QoS (transports, discovery peers) can only be set at construction.
         self._participant = dds.DomainParticipant(self._dds.domain_id, self._participant_qos())
+        # Looked up at once so later lookups see all discovery since start (see `participant`).
+        self._participant.publication_reader, self._participant.subscription_reader
         # A topic we both publish and subscribe must not hand us back our own samples.
         self._participant.ignore_participant(self._participant.instance_handle)
         for spec in self._dds.topics:

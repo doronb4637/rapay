@@ -737,6 +737,7 @@ def test_a_failed_start_closes_what_it_created(monkeypatch):
 
     class FakeParticipant:
         implicit_publisher = implicit_subscriber = None
+        publication_reader = subscription_reader = None
 
         def __init__(self, *args) -> None:
             pass
@@ -795,6 +796,31 @@ def test_two_units_talk_over_a_real_domain(manager):
         C_Radar_System_Target_Cmd, timeout=15,
         trigger_function=lambda: control.send_message(C_Radar_System_Target_Cmd(A_referenceNum=12)))
     assert status.A_referenceNum == 12
+
+
+def test_participant_before_start_says_so():
+    with pytest.raises(ConnectionError, match="start"):
+        build().participant
+
+
+@requires_license
+def test_discovery_readers_see_every_remote_entity_since_start_and_none_of_ours(manager):
+    """Read long after start(): core's early lookup is what keeps them from coming back empty."""
+    sensor = manager.create("sensor", dds_config(SENSOR, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    control = manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    sensor.start()
+    control.start()
+    sensor.wait_for_subscribers(radar_interface.Radar.publish, timeout=15)
+    time.sleep(1)  # endpoint discovery of control's writers lands alongside its readers
+
+    def topics(reader) -> list:
+        return sorted(sample.data.topic_name for sample in reader.read()
+                      if sample.info.valid and sample.info.state.instance_state == dds.InstanceState.ALIVE)
+
+    names = lambda classes: sorted(cls.type_support.type_name for cls in classes)  # noqa: E731
+    # Control's writers are exactly the topics we subscribe, its readers the ones we publish.
+    assert topics(sensor.participant.publication_reader) == names(radar_interface.Radar.subscribe)
+    assert topics(sensor.participant.subscription_reader) == names(radar_interface.Radar.publish)
 
 
 # --------------------------------------------------------------------------- #

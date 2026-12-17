@@ -9,7 +9,7 @@
  * merged list would offer rows that fail on send.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Inbox, Repeat, Search, Send } from 'lucide-react';
+import { Inbox, Repeat, Search } from 'lucide-react';
 import { api } from '../api';
 import { Badge, EmptyState, Input, Panel, PanelHeader, Select, cx } from './ui';
 import { hexTitle } from '../lib/format';
@@ -179,15 +179,6 @@ export default function MessagesTable({
                       <Badge tone={isActive ? 'sky' : 'slate'}>
                         <span title={hexTitle(message.op_code, 'opCode')}>{message.op_code_hex}</span>
                       </Badge>
-                    )}
-                    {typeof message.op_code === 'string' && (
-                      <Send
-                        size={12}
-                        className={cx(
-                          'shrink-0 text-sky-400 transition-opacity',
-                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-                        )}
-                      />
                     )}
                   </button>
                 </li>

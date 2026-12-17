@@ -53,6 +53,7 @@ export const api = {
     request(`/api/units/${id}/runs/${encodeURIComponent(useCase)}`, { method: 'POST' }),
   start: (id) => request(`/api/connections/${id}/start`, { method: 'POST' }),
   stop: (id) => request(`/api/connections/${id}/stop`, { method: 'POST' }),
+  ddsEndpoints: (id) => request(`/api/connections/${id}/dds/endpoints`),
 
   // Scoped by DESTINATION: a structures file describes one link, so the same
   // opCode can mean different layouts on two peers of one connection.

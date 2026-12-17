@@ -125,6 +125,30 @@ def _summary(spec: TopicSpec, unit_code: int, interface: str) -> dict[str, Any]:
     }
 
 
+def remote_endpoints(participant: Any, dds: DdsUnitConfig) -> list[dict[str, Any]]:
+    """Every topic of a started DDS unit with how many remote writers (`publishers`)
+    and readers (`subscribers`) its participant's discovery readers see on it.
+    Core ignores our own participant, so our entities are never counted."""
+    import rti.connextdds as rti_dds
+
+    def alive_by_topic(reader: Any) -> dict[str, set[Any]]:
+        by_topic: dict[str, set[Any]] = {spec.name: set() for spec in dds.topics}
+        for sample in reader.read():
+            info = sample.info
+            if info.valid and info.state.instance_state == rti_dds.InstanceState.ALIVE and sample.data.topic_name in by_topic:
+                # Instance handles, not samples: one endpoint can announce itself more than once.
+                by_topic[sample.data.topic_name].add(info.instance_handle)
+        return by_topic
+
+    writers = alive_by_topic(participant.publication_reader)
+    readers = alive_by_topic(participant.subscription_reader)
+    return [
+        {"op_code": spec.name, "name": topic_label(spec.name),
+         "publishers": len(writers[spec.name]), "subscribers": len(readers[spec.name])}
+        for spec in dds.topics
+    ]
+
+
 def outgoing(dds: DdsUnitConfig, unit_name: str | None) -> list[dict[str, Any]]:
     """Topics this unit publishes that `unit_name` subscribes (all published
     topics when `unit_name` is None, or for an IDL connection's one pseudo-peer)."""

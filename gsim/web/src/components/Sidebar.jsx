@@ -154,7 +154,7 @@ export default function Sidebar({
         )}
       </div>
 
-      {selected && (
+      {selected && !selected.dds && (
         <footer className="shrink-0 border-t border-slate-800">
           <button
             type="button"

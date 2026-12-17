@@ -89,6 +89,7 @@ Modular, JSON-configured connection library (TCP, UDP, Multicast, RTI Connext DD
 - QoS applies at construction; RxO mismatch fails silently. Use `_qos_for(entity, topic)` (`set_topic_*_qos`/`get_topic_*_qos`), never the profile-only accessors that ignore `topic_filter`.
 - Sender attribution never uses the payload: each sample is dispatched once, on its topic's one route; the real sender is the application's to read off the sample. A unit never receives its own samples: `_do_start` makes the participant ignore itself, so match counts are remote-only (`_topic_matched`, `wait_for_subscribers`). `_validate_route`/`_do_send` raise on our own mismatch.
 - `can_send`/`can_receive` are unions over topic directions. `_do_send` writes the typed sample exactly as given.
+- `DdsConnection.participant` is the public way into DDS work core does not wrap. `_do_start` looks up the two builtin discovery readers right after creating the participant: a builtin reader holds only what discovery reports after its first lookup.
 - Teardown: cancel read loops first, then one `participant.close()`. `import rti.asyncio` is required (it patches `take_data_async`); `rti.asyncio.close()` runs only for the last live `DdsConnection`.
 
 ## Code Style & Constraints
@@ -97,6 +98,7 @@ Modular, JSON-configured connection library (TCP, UDP, Multicast, RTI Connext DD
 - `logger.exception` is reserved for faults that should not happen; normal peer disconnects log at INFO.
 - Every async task goes through `self._track()` so one sweep tears everything down.
 - Keep the public API synchronous end to end.
+- Core is a general connection library, not a service for one caller. Never add a method that answers one application's question (e.g. counting a topic's publishers for GSim). If a caller cannot do something, expose general access to what core already owns (the DDS `participant`, its entities) and let the caller build its feature on top.
 
 ## Reference Codebases
 

@@ -167,7 +167,6 @@ export default function App() {
   // Remembered apart for unit folders, which start folded: their Unit panel is the point.
   const [linksFolded, setLinksFolded] = useState(() => readPref('links.folded', false));
   const [unitLinksFolded, setUnitLinksFolded] = useState(() => readPref('links.folded.unit', true));
-  const [sessionFile, setSessionFile] = useState(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
 
@@ -402,16 +401,11 @@ export default function App() {
   // no say in the name or the folder.
   //: Just the file name out of a full path, for the title bar. The whole path
   //: is too long to stand there and the folder never varies within a session.
-  const baseName = (path) => String(path).split(/[\\/]/).filter(Boolean).pop() ?? null;
-
   const handleSaveConfig = () =>
     guard(async () => {
       const text = JSON.stringify(buildSessionExport(connections), null, 2);
       if (canUseNativeFiles()) {
-        const path = await window.pywebview.api.save_config_file(text);
-        // The desktop bridge returns the chosen path, or nothing if the dialog
-        // was cancelled -- so a cancel must not relabel the title bar.
-        if (path) setSessionFile(baseName(path));
+        await window.pywebview.api.save_config_file(text);
       } else {
         setConfigPicker({ mode: 'save', contents: text });
       }
@@ -496,13 +490,8 @@ export default function App() {
           Event Generation
         </Button>
 
-        {/* The session file, and how many behaviours are sending right now. */}
+        {/* How many behaviours are sending right now. */}
         <div className="mx-2 flex min-w-0 flex-1 items-baseline gap-3 overflow-hidden">
-          {sessionFile && (
-            <span className="truncate font-mono text-body text-slate-400" title={sessionFile}>
-              {sessionFile}
-            </span>
-          )}
           {firingCount > 0 && (
             <span className="shrink-0 whitespace-nowrap text-meta text-slate-500">
               <span className="tnum text-emerald-400">{firingCount}</span>
@@ -869,12 +858,10 @@ export default function App() {
           onPick={async (path) => {
             if (configPicker.mode === 'save') {
               await api.saveFile(path, configPicker.contents);
-              setSessionFile(baseName(path));
               notify(`Saved to ${path}`, 'success');
             } else {
               const { contents } = await api.readFile(path);
               await importConnections(parseSessionImport(contents));
-              setSessionFile(baseName(path));
             }
           }}
           onClose={() => setConfigPicker(null)}
