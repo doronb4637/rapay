@@ -100,6 +100,7 @@ def test_stopped_sender_actually_stops(manager, free_port):
     client.periodic_sending(text(1, b"tick"), FAST_INTERVAL)
     time.sleep(FAST_INTERVAL * 6)
     client.stop_periodic(1, unit_name="Peer")
+    time.sleep(FAST_INTERVAL)  # A tick sent just before the stop may still be in flight; let it land.
     settled = counter.read()
 
     time.sleep(FAST_INTERVAL * 8)
