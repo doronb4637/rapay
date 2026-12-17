@@ -47,7 +47,7 @@ export function formatDelta(seconds, previousSeconds) {
 /** `0x1003` -- the form every IRS document and every log row uses. A DDS
  *  route key is a topic NAME, not a number, and passes through as-is. */
 export function hex(value, digits = 4) {
-  if (typeof value === 'string') return value.split('::').pop();
+  if (typeof value === 'string') return shortName(value.split('::').pop());
   return `0x${Number(value).toString(16).toUpperCase().padStart(digits, '0')}`;
 }
 
@@ -56,4 +56,17 @@ export function hex(value, digits = 4) {
 export function hexTitle(value, label) {
   if (typeof value === 'string') return `${label === 'opCode' ? 'topic' : label}: ${value}`;
   return `${label}: ${hex(value)} · ${value} decimal`;
+}
+
+/** A DDS name without its IDL role prefix: `A_method` -> `method`,
+ *  `C_Detection` -> `Detection`. Display only: payload keys keep the full name. */
+export function shortName(name) {
+  return typeof name === 'string' ? name.replace(/^[AC]_/, '') : name;
+}
+
+/** An enum member without its `L_<Enum>_` prefix: `L_Sensing_Method_RF` -> `RF`
+ *  for enum `T_Sensing_Method`. Display only: the <option> value stays numeric. */
+export function memberName(name, enumName) {
+  const prefix = `L_${String(enumName ?? '').split('::').pop().replace(/^T_/, '')}_`;
+  return name.startsWith(prefix) ? name.slice(prefix.length) : name;
 }

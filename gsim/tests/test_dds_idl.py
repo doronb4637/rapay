@@ -17,6 +17,7 @@ from gsim.core_gateway.runtime import GSimRuntime
 IDL = "core.DDS.pyIdl.Radar_PSM"
 OTHER_IDL = "core.DDS.pyIdl.Navigation_PSM"
 STATUS = "C_Radar_Status"
+STATUS_LABEL = "Radar_Status"  # how GSim displays it: `routekey.topic_label`
 
 
 def wait_for(condition, timeout: float = 10.0) -> bool:
@@ -66,9 +67,9 @@ def test_an_idl_connection_has_one_any_peer_and_saves_use_topics(client):
     assert connection["config"] == {"protocol": "dds", "dds_idl": [IDL], "use_topics": {STATUS: "both"}}
     assert connection["peers"] == [{"name": "any", "unit_code": 0}]
     assert [row["name"] for row in client.get("/api/connections/Idl/messages",
-                                              params={"unit_name": "any"}).json()] == [STATUS]
+                                              params={"unit_name": "any"}).json()] == [STATUS_LABEL]
     incoming = client.get("/api/connections/Idl/incoming").json()
-    assert [(row["unit_name"], row["name"]) for row in incoming] == [("any", STATUS)]
+    assert [(row["unit_name"], row["name"]) for row in incoming] == [("any", STATUS_LABEL)]
 
 
 @pytest.mark.parametrize("body, reason", [
@@ -105,7 +106,7 @@ def test_a_sample_sent_by_one_idl_connection_is_received_by_another(client):
     schema = client.get(f"/api/schema/{entry['unit_code']}/{entry['op_code']}",
                         params={"namespace": entry["namespace"]})
     assert schema.status_code == 200, schema.text
-    assert schema.json()["name"] == STATUS
+    assert schema.json()["name"] == STATUS_LABEL
 
 
 def _type_name(client) -> str:
@@ -141,3 +142,17 @@ def test_a_blank_time_of_data_generation_is_stamped_on_every_send(client):
     sent = client.post("/api/connections/Pub/send", json={
         "unit_name": "any", "op_code": _type_name(client), "payload": given}).json()
     assert sent["payload"]["A_timeOfDataGeneration"] == given["A_timeOfDataGeneration"]
+
+
+def test_a_char_sequence_string_is_a_bounded_text_field():
+    from gsim.core_gateway import dds
+
+    classes = dds.resolve_idl(["core.DDS.pyIdl.Tactical_Sensor_PSM"]).idl_classes
+    spec = next(cls for cls in classes if cls.__name__ == "C_Tactical_Sensor_Specification")
+    fields = {node["name"]: node for node in dds.describe_topic(spec, 0, "test")["fields"]}
+    item = fields["A_detectorTypesSupport"]["item"]
+    assert item == {"name": "item", "kind": "string", "dtype": "String", "chars": True, "max_length": 20}
+    prepared = dds.prepare_sample(spec, "test", {"A_detectorTypesSupport": ["IR", "", "Radar"]})
+    assert prepared.payload["A_detectorTypesSupport"] == ["IR", "", "Radar"]
+    with pytest.raises(ValueError, match="21 characters exceed the bound 20"):
+        dds.prepare_sample(spec, "test", {"A_detectorTypesSupport": ["x" * 21]})

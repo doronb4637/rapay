@@ -51,7 +51,8 @@ function HeaderBlock({ title, peer, doc, unitCode, opCode, length, aside, childr
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h3 className="text-title font-semibold text-slate-100">{title}</h3>
+            {/* A DDS topic shows its full name here; lists elsewhere show the short label. */}
+            <h3 className="text-title font-semibold text-slate-100">{typeof opCode === 'string' ? opCode : title}</h3>
             {peer}
           </div>
           {doc && <p className="mt-0.5 text-body leading-snug text-slate-500">{doc}</p>}

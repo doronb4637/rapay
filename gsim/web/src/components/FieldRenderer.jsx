@@ -24,10 +24,11 @@
  */
 import React from 'react';
 import { Braces, Hash, List, Plus, ToggleLeft, Trash2 } from 'lucide-react';
-import { Badge, Field, FieldRow, IconButton, Input, Select, ValueCell, cx } from './ui';
+import { Field, FieldRow, IconButton, Input, LEAF_GRID, Select, ValueCell, cx } from './ui';
 import {
   counterSource, controlChars, defaultFor, derivedCounters, maxArrayItems, scalarError,
 } from '../lib/schema';
+import { memberName, shortName } from '../lib/format';
 
 /**
  * Which field the byte ruler is currently lighting, and how to change it.
@@ -70,7 +71,7 @@ export default function FieldRenderer({
       return <BoolField node={node} value={value} onChange={onChange} readOnly={readOnly} path={path} />;
     default:
       return (
-        <Field label={node.name} type="unsupported">
+        <Field label={shortName(node.name)} type="unsupported">
           <div className="rounded-md border border-amber-900/60 bg-amber-950/30 px-2.5 py-1.5 text-body text-amber-300">
             No widget for this IRS field type ({node.python_type}).
           </div>
@@ -117,12 +118,11 @@ function useFieldFocus(path) {
 function Group({ icon: Icon, name, type, meta, depth, children, actions, badge }) {
   if (depth > 0) {
     return (
-      <div className="typed flex min-w-0 flex-col gap-1">
-        <div className="typed-head flex items-center gap-2 border-b border-slate-800/70 pb-1">
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex items-center gap-2 border-b border-slate-800/70 pb-1">
           {badge}
           {Icon && <Icon size={11} className="shrink-0 text-slate-500" />}
-          {name && <span className="truncate text-body font-semibold text-slate-300">{name}</span>}
-          {type && <Badge tone="slate" className="type-tag">{type}</Badge>}
+          {name && <span title={type} className="truncate text-body font-semibold text-slate-300">{name}</span>}
           {meta && <span className="truncate text-meta text-slate-500">{meta}</span>}
           <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
         </div>
@@ -134,12 +134,11 @@ function Group({ icon: Icon, name, type, meta, depth, children, actions, badge }
   }
 
   return (
-    <div className="typed rounded-lg border border-slate-700/70 bg-slate-900/40">
-      <div className="typed-head flex items-center gap-2 border-b border-slate-800/80 px-2.5 py-1">
+    <div className="rounded-lg border border-slate-700/70 bg-slate-900/40">
+      <div className="flex items-center gap-2 border-b border-slate-800/80 px-2.5 py-1">
         {badge}
         {Icon && <Icon size={12} className="shrink-0 text-slate-500" />}
-        {name && <span className="truncate text-body font-semibold text-slate-200">{name}</span>}
-        {type && <Badge tone="slate" className="type-tag">{type}</Badge>}
+        {name && <span title={type} className="truncate text-body font-semibold text-slate-200">{name}</span>}
         {meta && <span className="truncate text-meta text-slate-500">{meta}</span>}
         <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
       </div>
@@ -190,7 +189,8 @@ function NumberInput({ node, value, onChange, className, ...rest }) {
           else onChange(raw === '' ? '' : Number(raw));
         }}
       />
-      {error && <span role="alert" className="text-meta text-rose-400">{error}</span>}
+      {/* contain: the message wraps to the box instead of widening it. */}
+      {error && <span role="alert" className="text-meta text-rose-400 [contain:inline-size]">{error}</span>}
     </div>
   );
 }
@@ -202,7 +202,7 @@ function ScalarField({ node, value, onChange, readOnly, hint, path = [] }) {
 
   return (
     <FieldRow
-      label={node.name}
+      label={shortName(node.name)}
       type={type}
       hint={hint}
       htmlFor={readOnly ? undefined : id}
@@ -229,7 +229,8 @@ function ScalarField({ node, value, onChange, readOnly, hint, path = [] }) {
   );
 }
 
-/** A DDS string. `max_length` is the IDL bound; an unbounded string has none. */
+/** A DDS string, or `sequence<char>` text. `max_length` is the IDL bound; an
+ *  unbounded string has none. */
 function StringField({ node, value, onChange, readOnly, path = [] }) {
   const { active, rowProps, focusProps } = useFieldFocus(path);
   const id = `f-${path.join('-') || node.name}`;
@@ -237,7 +238,7 @@ function StringField({ node, value, onChange, readOnly, path = [] }) {
 
   return (
     <FieldRow
-      label={node.name}
+      label={shortName(node.name)}
       type={type}
       htmlFor={readOnly ? undefined : id}
       chars={16}
@@ -268,7 +269,7 @@ function BoolField({ node, value, onChange, readOnly, path = [] }) {
 
   return (
     <FieldRow
-      label={node.name}
+      label={shortName(node.name)}
       type="bool"
       htmlFor={readOnly ? undefined : id}
       chars={6}
@@ -342,7 +343,7 @@ function EnumField({ node, value, onChange, readOnly, path = [] }) {
   // both sides. (IRS also accepts the member NAME as a string.)
   return (
     <FieldRow
-      label={node.name}
+      label={shortName(node.name)}
       type={node.enum}
       htmlFor={readOnly ? undefined : id}
       chars={controlChars(node)}
@@ -351,7 +352,7 @@ function EnumField({ node, value, onChange, readOnly, path = [] }) {
     >
       {readOnly ? (
         // A disabled <select> keeps a chevron that promises an interaction.
-        <ValueCell text={member ? member.name : String(value ?? '—')} title={node.enum} />
+        <ValueCell text={member ? memberName(member.name, node.enum) : String(value ?? '—')} title={node.enum} />
       ) : (
         <Select
           id={id}
@@ -363,7 +364,7 @@ function EnumField({ node, value, onChange, readOnly, path = [] }) {
           {hasUnsetOption(node.options) && <option value="">— unset —</option>}
           {node.options.map((option) => (
             <option key={option.value} value={option.value}>
-              {option.name}
+              {memberName(option.name, node.enum)}
             </option>
           ))}
         </Select>
@@ -379,7 +380,7 @@ function StructField({ node, value, onChange, readOnly, depth, indexBadge, extra
   return (
     <Group
       icon={Braces}
-      name={node.name}
+      name={shortName(node.name)}
       type={node.struct}
       depth={depth}
       badge={indexBadge}
@@ -470,7 +471,7 @@ export function FieldList({ fields, value, onChange, readOnly, depth = 0, path =
     <div className="@container flex flex-col">
       {runs.map((run, index) =>
         run.leaf ? (
-          <div key={index} className="grid grid-cols-1 gap-x-5 @2xl:grid-cols-2 @7xl:grid-cols-3">
+          <div key={index} className={LEAF_GRID}>
             {run.fields.map(renderOne)}
           </div>
         ) : (
@@ -492,7 +493,7 @@ function BitFieldGroup({ node, value, onChange, readOnly, depth, indexBadge, ext
   return (
     <Group
       icon={ToggleLeft}
-      name={node.name}
+      name={shortName(node.name)}
       type={node.struct}
       meta={node.byte_size ? `${node.byte_size} B packed` : undefined}
       depth={depth}
@@ -500,7 +501,7 @@ function BitFieldGroup({ node, value, onChange, readOnly, depth, indexBadge, ext
       actions={extraActions}
     >
       <div className="@container">
-        <div className="grid grid-cols-1 gap-x-5 @2xl:grid-cols-2 @7xl:grid-cols-3">
+        <div className={LEAF_GRID}>
           {node.bits.map((bit) => (
             <FieldRenderer
               key={bit.name}
@@ -545,23 +546,11 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
   const removeItem = (index) => onChange(items.filter((_, i) => i !== index));
   const setItem = (index, next) => onChange(items.map((item, i) => (i === index ? next : item)));
 
-  const limit =
-    node.length === 'counted'
-      ? `counted by ${node.count_field}${maxItems !== null ? ` · max ${maxItems}` : ''}`
-      : node.sequence
-        ? `sequence${maxItems !== null ? ` · max ${maxItems}` : ''}`
-        : node.length === 'dynamic'
-          ? `fills remaining frame${maxItems !== null ? ` · max ${maxItems}` : ''}`
-          : `fixed ${node.size}`;
-  // The count stays visible here because the type badge only shows on hover.
-  const meta = growable || readOnly ? `${items.length} ${items.length === 1 ? 'item' : 'items'} · ${limit}` : limit;
-
   return (
     <Group
       icon={List}
-      name={node.name}
-      type={`${node.item_label}[${items.length}]`}
-      meta={meta}
+      name={shortName(node.name)}
+      type={`${node.item.enum ?? node.item_label}[${items.length}]`}
       depth={depth}
       actions={
         growable && (
@@ -650,27 +639,11 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
           ))}
         </div>
       ) : (
+        // The item's own label already carries its index (`name[0]`), so no
+        // header of its own -- just the field and its remove button.
         items.map((item, index) => (
-          <div
-            key={index}
-            className="animate-row-in rounded-md border border-slate-800 bg-slate-950/40"
-          >
-            <div className="flex items-center gap-2 border-b border-slate-800/70 px-2 py-1">
-              <Hash size={10} className="text-slate-600" />
-              <span className="font-mono text-meta text-slate-500">
-                {node.item_label} [{index}]
-              </span>
-              {growable && (
-                <IconButton
-                  icon={Trash2}
-                  title={`Remove ${node.item_label} ${index}`}
-                  variant="danger"
-                  onClick={() => removeItem(index)}
-                  className="ml-auto !h-5 !w-5"
-                />
-              )}
-            </div>
-            <div className="flex flex-col p-1.5">
+          <div key={index} className="animate-row-in flex items-start gap-1">
+            <div className={isLeaf(node.item) ? LEAF_GRID : 'flex min-w-0 flex-1 flex-col'}>
               <FieldRenderer
                 node={{ ...node.item, name: `${node.name}[${index}]` }}
                 value={item}
@@ -680,6 +653,15 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
                 path={itemPath(path, index)}
               />
             </div>
+            {growable && (
+              <IconButton
+                icon={Trash2}
+                title={`Remove ${node.item_label} ${index}`}
+                variant="danger"
+                onClick={() => removeItem(index)}
+                className="mt-1 !h-5 !w-5 shrink-0"
+              />
+            )}
           </div>
         ))
       )}
@@ -696,7 +678,7 @@ function ArrayField({ node, value, onChange, readOnly, depth, maxItems = null, p
  */
 // One fixed box for every item, so a row of values stays a grid instead of
 // each box resizing with what it shows.
-const ITEM_BOX = 'w-24 shrink-0';
+const ITEM_BOX = 'w-36 h-10 shrink-0';
 
 function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, path = [] }) {
   const isEnum = node.kind === 'enum';
@@ -706,7 +688,7 @@ function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, pa
   );
   const { active, rowProps, focusProps } = useFieldFocus(path);
   const member = isEnum ? node.options.find((option) => option.value === resolved) : null;
-  const text = isEnum ? (member?.name ?? String(value ?? '—')) : String(value ?? '—');
+  const text = isEnum ? (member ? memberName(member.name, node.enum) : String(value ?? '—')) : String(value ?? '—');
 
   return (
     // The index sits outside the value box so it never reads as part of the value.
@@ -737,7 +719,7 @@ function CompactArrayItem({ node, value, onChange, onRemove, readOnly, index, pa
           {hasUnsetOption(node.options) && <option value="">—</option>}
           {node.options.map((option) => (
             <option key={option.value} value={option.value}>
-              {option.name}
+              {memberName(option.name, node.enum)}
             </option>
           ))}
         </select>

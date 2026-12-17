@@ -9,6 +9,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button, IconButton, Input, cx } from './ui';
+import { shortName } from '../lib/format';
 
 const DIRECTION = {
   both: { subscribe: true, publish: true },
@@ -63,13 +64,13 @@ export default function DdsTopicsModal({ topics, value, onDone, onClose }) {
               )}
               <li className="grid grid-cols-[1fr_5rem_5rem] items-center py-1.5">
                 <span className="truncate font-mono text-body text-slate-200" title={topic.type_name}>
-                  {topic.name}
+                  {shortName(topic.name)}
                 </span>
                 {['subscribe', 'publish'].map((key) => (
                   <span key={key} className="flex justify-center">
                     <Switch
                       on={direction[key]}
-                      label={`${key} ${topic.name}`}
+                      label={`${key} ${shortName(topic.name)}`}
                       onClick={() => flip(topic.name, key)}
                     />
                   </span>

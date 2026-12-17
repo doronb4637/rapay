@@ -6,8 +6,9 @@ from __future__ import annotations
 
 
 def topic_label(topic: str) -> str:
-    """A topic name as displayed: only what follows its last `::`."""
-    return topic.rsplit("::", 1)[-1]
+    """A topic name as displayed: what follows its last `::`, without the `C_` class prefix."""
+    name = topic.rsplit("::", 1)[-1]
+    return name[2:] if name.startswith("C_") else name
 
 
 def route_label(op_code: int | str | None) -> str | None:

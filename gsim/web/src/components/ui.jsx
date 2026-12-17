@@ -288,47 +288,50 @@ export function EmptyState({ icon: Icon, children }) {
 /* Dense field row                                                     */
 /* ------------------------------------------------------------------ */
 /**
- * Label on the left, control on the right, both stretching with the column.
+ * Label on the left, control on the right.
  *
  * `chars` (`controlChars` in lib/schema.js) is the narrowest the control may
- * get. Text and padding step up once the enclosing `@container` is wide, so the
- * form grows with the window. `type` shows only on hover or focus (`.type-tag`
- * in styles.css).
+ * get. Text and padding step up once the enclosing `@container` is wide. `type`
+ * is the label's tooltip. Must sit inside a `LEAF_GRID`.
  */
+/** The grid `FieldRow`s sit in: label/box column pairs, one to three across with the container. */
+export const LEAF_GRID = cx(
+  'grid justify-start gap-x-3',
+  'grid-cols-[fit-content(16rem)_max-content]',
+  '@2xl:grid-cols-[repeat(2,fit-content(16rem)_max-content)]',
+  '@7xl:grid-cols-[repeat(3,fit-content(16rem)_max-content)]',
+);
+
 export function FieldRow({
   label, type, hint, htmlFor, chars = 10, children, onPointerEnter, onPointerLeave, active,
 }) {
   return (
+    // Two cells of the enclosing `LEAF_GRID` (subgrid), so labels and boxes line up
+    // and the row is only as wide as its longest label plus its widest box.
     <div
       onMouseEnter={onPointerEnter}
       onMouseLeave={onPointerLeave}
-      style={{ gridTemplateColumns: `minmax(0, 2fr) minmax(${chars}ch, 3fr)` }}
       className={cx(
-        'typed grid items-center gap-x-3 rounded-md px-1.5 py-[3px] @4xl:py-1.5',
+        'col-span-2 grid grid-cols-subgrid items-center gap-x-3 rounded-md px-1.5 py-[3px] @4xl:py-1.5',
         'transition-colors duration-75',
         active ? 'bg-sky-500/10' : 'hover:bg-slate-800/40',
       )}
     >
       <label
         htmlFor={htmlFor}
-        title={label}
-        className="typed-head flex min-w-0 items-baseline gap-1.5 text-body font-medium text-slate-300"
+        title={type}
+        className="flex min-w-0 items-baseline gap-1.5 text-body font-medium text-slate-300"
       >
-        {/* The field NAME is the thing that must survive a narrow column, so
-            the type and hint beside it give up space several times faster --
-            without this the two-column layout clipped "TrackQuality" to
-            "Track..." while its `QUALITYLEVEL` badge sat there intact. */}
+        {/* The NAME must survive a narrow column, so the hint gives up space first. */}
         <span className="truncate">{label}</span>
-        {type && (
-          <span className="type-tag shrink-[6] truncate font-mono text-meta text-slate-500">
-            {type}
-          </span>
-        )}
         {hint && (
           <span className="shrink-[6] truncate text-meta font-normal text-slate-500">{hint}</span>
         )}
       </label>
-      <div className="min-w-0">{children}</div>
+      {/* `field-sizing` grows a box only when a long value is typed, up to the cap. */}
+      <div className="min-w-0 max-w-[32ch] [&_input]:[field-sizing:content] [&_select]:[field-sizing:content]" style={{ minWidth: `${chars}ch` }}>
+        {children}
+      </div>
     </div>
   );
 }

@@ -17,6 +17,7 @@ IRS's `fill()` does for a framed message.
 """
 from __future__ import annotations
 
+import functools
 import json
 from typing import Any
 
@@ -214,6 +215,13 @@ def _describe_type(name: str, dyn: Any) -> dict[str, Any]:
             node["max_length"] = dyn.bounds
         return node
     # `==`, never `in`: `TypeKind` membership tests come back False.
+    if kind == tk.SEQUENCE_TYPE and dyn.content_type.kind == tk.CHAR_8_TYPE:
+        # Text spelled as `sequence<char, N>` (T_ShortString): a text box, but
+        # Connext's JSON wants it as a list of one-character strings.
+        node = {"name": name, "kind": "string", "dtype": "String", "chars": True}
+        if dyn.bounds != dyn.UNBOUNDED:
+            node["max_length"] = dyn.bounds
+        return node
     if kind == tk.ARRAY_TYPE or kind == tk.SEQUENCE_TYPE:
         item = _describe_type("item", dyn.content_type)
         node = {"name": name, "kind": "array", "item": item,
@@ -294,7 +302,7 @@ def _prepare(node: dict[str, Any], value: Any, path: str) -> Any:
         text = str(value)
         if "max_length" in node and len(text) > node["max_length"]:
             raise ValueError(f"{path}: {len(text)} characters exceed the bound {node['max_length']}")
-        return text
+        return list(text) if node.get("chars") else text
     return value
 
 
@@ -307,7 +315,7 @@ def _filler(node: dict[str, Any]) -> Any:
     if kind == "array":
         return [_filler(node["item"])] * node["size"] if node["length"] == "fixed" else []
     if kind == "string":
-        return ""
+        return [] if node.get("chars") else ""
     if kind == "bool":
         return False
     if kind == "enum":
@@ -315,9 +323,31 @@ def _filler(node: dict[str, Any]) -> Any:
     return 0
 
 
+@functools.cache
+def _sample_fields(cls: type) -> dict[str, Any]:
+    """`cls`'s schema as one struct node, built once per topic class."""
+    return {"kind": "struct", "fields": describe_topic(cls, 0, "")["fields"]}
+
+
+def _join_chars(node: dict[str, Any], value: Any) -> Any:
+    """Connext's JSON value with every `chars` string joined back into text."""
+    kind = node["kind"]
+    if kind == "string" and node.get("chars") and isinstance(value, list):
+        return "".join(value)
+    if kind == "struct" and isinstance(value, dict):
+        children = {child["name"]: child for child in node["fields"]}
+        return {key: _join_chars(children[key], item) if key in children else item
+                for key, item in value.items()}
+    if kind == "array" and isinstance(value, list):
+        return [_join_chars(node["item"], item) for item in value]
+    return value
+
+
 def sample_to_dict(sample: Any) -> dict[str, Any]:
-    """A sample in `to_dict()` shape: nested dicts, enums as member names."""
-    return json.loads(type(sample).type_support.to_json(sample))
+    """A sample in `to_dict()` shape: nested dicts, enums as member names,
+    `sequence<char>` text as a plain string."""
+    cls = type(sample)
+    return _join_chars(_sample_fields(cls), json.loads(cls.type_support.to_json(sample)))
 
 
 def prepare_sample(cls: type, interface: str, raw: dict[str, Any] | None) -> Prepared:
