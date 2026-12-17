@@ -448,8 +448,9 @@ function LogRow({
 
       {/* Which GSim connection owns this entry -- needed now the console spans
           every connection rather than just the selected one, but only worth
-          printing where it changes. */}
-      {showConnection && (
+          printing where it changes. Never for DDS (a topic-name op_code): its
+          rows already show the connection's name as `unit_name`. */}
+      {showConnection && typeof entry.op_code !== 'string' && (
         <span className="shrink-0 truncate font-mono text-meta text-slate-500">
           {entry.connection_name}
         </span>
