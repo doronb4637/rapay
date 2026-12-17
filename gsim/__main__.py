@@ -34,7 +34,8 @@ from gsim.core_gateway import get_runtime
 #: desktop and browser modes open in the same place; `gsim/paths.py` is what
 #: makes all three correct in a checkout AND in the installed app.
 from gsim.paths import (
-    CONFIGS_DIR, DATA_ROOT, ICON, remember_structures_dir, structures_start_dir)
+    CONFIGS_DIR, DATA_ROOT, ICON, qos_start_dir, remember_qos_dir,
+    remember_structures_dir, structures_start_dir)
 
 #: Where a windowed build's stdout/stderr go -- see `_attach_streams`.
 LOG_FILE = DATA_ROOT / "logs" / "gsim.log"
@@ -79,18 +80,41 @@ class Api:
         remember_structures_dir(Path(result[0]).parent)
         return result[0]
 
-    def browse_qos_file(self, start: str | None = None) -> str | None:
-        """Native "open file" dialog for a DDS QoS XML, opening beside `start`
-        (the file currently in the field, usually core's default)."""
+    def browse_idl_files(self) -> list[str]:
+        """Native multi-select "open file" dialog for pyIdl topic files.
+
+        Opens where the structures picker does and remembers the folder the
+        same way. Returns every picked path, or an empty list on cancel.
+        """
         import webview
 
-        start_dir = Path(start).parent if start else Path.home()
         result = webview.windows[0].create_file_dialog(
             webview.FileDialog.OPEN,
-            directory=_start_dir(start_dir),
+            directory=_start_dir(structures_start_dir()),
+            allow_multiple=True,
+            file_types=("Python files (*.py)", "All files (*.*)"),
+        )
+        if not result:
+            return []
+        remember_structures_dir(Path(result[0]).parent)
+        return list(result)
+
+    def browse_qos_file(self, start: str | None = None) -> str | None:
+        """Native "open file" dialog for a DDS QoS XML. Opens where a QoS file
+        was last picked from (kept across runs), else beside `start` (the file
+        currently in the field, usually core's default)."""
+        import webview
+
+        default = Path(start).parent if start else Path.home()
+        result = webview.windows[0].create_file_dialog(
+            webview.FileDialog.OPEN,
+            directory=_start_dir(qos_start_dir(default)),
             file_types=("QoS XML files (*.xml)", "All files (*.*)"),
         )
-        return result[0] if result else None
+        if not result:
+            return None
+        remember_qos_dir(Path(result[0]).parent)
+        return result[0]
 
     def browse_unit_folder(self, start: str | None = None) -> str | None:
         """Native folder dialog for a unit folder (the one holding connection.json),

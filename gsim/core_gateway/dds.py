@@ -119,7 +119,7 @@ def _summary(spec: TopicSpec, unit_code: int, interface: str) -> dict[str, Any]:
         "op_code": spec.name,
         "op_code_hex": topic_label(spec.name),
         "name": topic_label(spec.name),
-        "field_count": len(spec.sample_type.type_support.dynamic_type.members()),
+        "field_count": len(_members(spec.sample_type.type_support.dynamic_type)),
         "namespace": interface,
     }
 
@@ -185,6 +185,13 @@ def _primitive_meta(kind: Any) -> dict[str, Any] | None:
     return None
 
 
+def _members(dyn: Any) -> list[Any]:
+    """A struct's members, inherited ones first: Connext's `members()` lists
+    only the struct's own, so a derived topic would lose its base fields."""
+    inherited = _members(dyn.parent) if dyn.has_parent else []
+    return inherited + list(dyn.members())
+
+
 def _describe_type(name: str, dyn: Any) -> dict[str, Any]:
     import rti.connextdds as rti_dds
 
@@ -194,7 +201,7 @@ def _describe_type(name: str, dyn: Any) -> dict[str, Any]:
         return _describe_type(name, dyn.related_type)
     if kind == tk.STRUCTURE_TYPE:
         return {"name": name, "kind": "struct", "struct": dyn.name,
-                "fields": [_describe_type(m.name, m.type) for m in dyn.members()]}
+                "fields": [_describe_type(m.name, m.type) for m in _members(dyn)]}
     if kind == tk.ENUMERATION_TYPE:
         return {"name": name, "kind": "enum", "enum": dyn.name,
                 "options": [{"name": m.name, "value": m.ordinal} for m in dyn.members()],
@@ -246,7 +253,7 @@ def describe_topic(cls: type, unit_code: int, interface: str) -> dict[str, Any]:
         # The UI's byte view mirrors the IRS layout; a CDR layout (alignment,
         # encapsulation header, length-prefixed strings) is a different thing.
         "byte_view": False,
-        "fields": [_describe_type(m.name, m.type) for m in dyn.members()],
+        "fields": [_describe_type(m.name, m.type) for m in _members(dyn)],
     }
 
 

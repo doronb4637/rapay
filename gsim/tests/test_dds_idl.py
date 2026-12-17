@@ -111,3 +111,16 @@ def test_a_sample_sent_by_one_idl_connection_is_received_by_another(client):
 def _type_name(client) -> str:
     rows = client.get("/api/connections/Pub/messages", params={"unit_name": "any"}).json()
     return rows[0]["op_code"]
+
+
+def test_a_derived_topic_shows_and_sends_its_base_fields():
+    from gsim.core_gateway import dds
+
+    classes = dds.resolve_idl(["core.DDS.pyIdl.Tactical_Sensor_PSM"]).idl_classes
+    optronics = next(cls for cls in classes if cls.__name__ == "C_Detection_Optronics")
+    names = [node["name"] for node in dds.describe_topic(optronics, 0, "test")["fields"]]
+    # C_Detection's fields come first, then C_Detection_Optronics's own.
+    assert names[0] == "A_sourceID" and "A_priority" in names
+    assert names[-1] == "A_detectionVideoAccuracy"
+    prepared = dds.prepare_sample(optronics, "test", {"A_priority": 7, "A_opticalErrorRadius": 1.5})
+    assert prepared.payload["A_priority"] == 7 and prepared.payload["A_opticalErrorRadius"] == 1.5

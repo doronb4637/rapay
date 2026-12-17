@@ -915,7 +915,6 @@ function toForm(connection) {
       use_topics: config.use_topics ?? null,
       domain_id: config.domain_id ?? '',
       qos_file: config.qos_file ?? '',
-      qos_profile: config.qos_profile ?? '',
     };
   }
   const entries = Object.entries(config.connections ?? {});

@@ -33,7 +33,8 @@ from pydantic import BaseModel, ConfigDict, Field
 #: last place one was browsed from and remembers each new one. The native
 #: dialogs in `gsim/__main__.py` call the same functions, so desktop and browser
 #: modes land in the same place.
-from gsim.paths import CONFIGS_DIR, remember_structures_dir, structures_start_dir
+from gsim.paths import (
+    CONFIGS_DIR, qos_start_dir, remember_qos_dir, remember_structures_dir, structures_start_dir)
 
 router = APIRouter(prefix="/api/files", tags=["files"])
 
@@ -72,6 +73,8 @@ def roots() -> dict[str, Any]:
     return {
         "structures": str(structures_start_dir()),
         "configs": str(CONFIGS_DIR),
+        # None until a QoS XML was first browsed for: the UI then opens beside the field's file.
+        "qos": str(qos) if (qos := qos_start_dir()) else None,
         "home": str(Path.home()),
         "separator": os.sep,
     }
@@ -111,6 +114,8 @@ def list_directory(path: str, suffix: str | None = None) -> dict[str, Any]:
     # this from the configs picker, which has a directory of its own.
     if suffix and suffix.lower() == ".py":
         remember_structures_dir(directory)
+    elif suffix and suffix.lower() == ".xml":
+        remember_qos_dir(directory)
 
     by_name = lambda entry: entry["name"].lower()      # noqa: E731
     parent = directory.parent

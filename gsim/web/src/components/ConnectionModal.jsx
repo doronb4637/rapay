@@ -69,13 +69,14 @@ const BLANK = {
   unitCode: '', peers: [{ ...BLANK_PEER }], structures: [''],
   echo_opcode: '', echo_interval: '', echo_timeout: '',
   // DDS. Blank domain/QoS are filled with core's defaults once fetched.
-  dds_interface: '', unit: '', domain_id: '', qos_file: '', qos_profile: '',
+  dds_interface: '', unit: '', domain_id: '', qos_file: '',
   // DDS IDL mode: pyIdl files and {topic: 'both'|'publish'|'subscribe'|'off'};
   // null until the first catalogue load fills it.
   dds_mode: 'interface', dds_idl: [''], use_topics: null,
 };
 
 const canBrowseQos = () => typeof window !== 'undefined' && !!window.pywebview?.api?.browse_qos_file;
+const canBrowseIdl = () => typeof window !== 'undefined' && !!window.pywebview?.api?.browse_idl_files;
 
 /**
  * Parse a unit/op code written as decimal ("31") or 0x-prefixed hex ("0x1F").
@@ -328,12 +329,20 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
       if (isQos && canBrowseQos()) {
         const path = await window.pywebview.api.browse_qos_file(form.qos_file || null);
         if (path) set(field, path);
+      } else if (field === 'dds_idl' && canBrowseIdl()) {
+        const paths = await window.pywebview.api.browse_idl_files();
+        if (!paths.length) return;
+        // The picked files take this row's place; blanks and repeats are dropped.
+        const next = form.dds_idl.flatMap((s, i) => (i === index ? paths : [s]));
+        const unique = [...new Set(next.map((s) => s.trim()).filter(Boolean))];
+        set('dds_idl', unique.length ? unique : ['']);
       } else if (!isQos && canBrowse) {
         const path = await window.pywebview.api.browse_structures_file();
         if (path) applyStructurePath(path, { index, field });
       } else {
         setPicking({
-          field, index, startPath, suffix: isQos ? '.xml' : '.py',
+          field, index, suffix: isQos ? '.xml' : '.py',
+          startPath: isQos ? (await api.fileRoots()).qos ?? startPath : startPath,
           title: isQos ? 'Select a DDS QoS file'
             : field === 'dds_idl' ? 'Select a pyIdl file' : 'Select a DDS Interface',
         });
@@ -385,7 +394,6 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
           : { dds_interface: ddsInterface, unit: form.unit }),
         domain_id: domain === '' ? null : Number(domain),
         qos_file: String(form.qos_file ?? '').trim() || null,
-        qos_profile: String(form.qos_profile ?? '').trim() || null,
       });
       onClose();
     } catch (err) {
@@ -446,7 +454,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
 
     // The form state carries the DDS fields too; IrsConnectionCreate forbids extra keys.
     const {
-      dds_interface, unit, domain_id, qos_file, qos_profile, dds_mode, dds_idl, use_topics, ...irsForm
+      dds_interface, unit, domain_id, qos_file, dds_mode, dds_idl, use_topics, ...irsForm
     } = form;
     setBusy(true);
     setError(null);
@@ -680,12 +688,6 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                     onClick={() => browseForDdsFile('qos_file')}
                   />
                 </div>
-                <Field label="QoS profile" hint="optional — blank uses the file's default profile">
-                  <Input
-                    value={form.qos_profile} placeholder="Library::Profile"
-                    onChange={(e) => set('qos_profile', e.target.value)}
-                  />
-                </Field>
               </Section>
             )}
 

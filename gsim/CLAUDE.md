@@ -65,7 +65,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - `index.html` is served `no-store` (`_WebFiles` in `api/app.py`) so a stale shell cannot pin old asset hashes.
 
 ### API contract
-- `ConnectionCreate` is a union discriminated on `protocol`: `IrsConnectionCreate` (tcp/udp/multicast) or `DdsConnectionCreate` (`dds_interface` + `unit`, or `dds_idl` + `use_topics`; optional `domain_id`/`qos_file`/`qos_profile`).
+- `ConnectionCreate` is a union discriminated on `protocol`: `IrsConnectionCreate` (tcp/udp/multicast) or `DdsConnectionCreate` (`dds_interface` + `unit`, or `dds_idl` + `use_topics`; optional `domain_id`/`qos_file`).
 - `IrsConnectionCreate.structures` is `min_length=1` (core requires it too and checks peer names/codes against it; the API edge gives the modal field-level errors). `_check_consistency` front-runs duplicate peer unit codes and an invalid `side` for the protocol.
 - `to_core_config()` always passes a dict to `ConnectionManager.create()`, never a config name string.
 - Create/edit modal narrows core on purpose: remote IP hidden for listening endpoints (pinned to `"0.0.0.0"`; Multicast keeps it as the group address), `Structures` always on the peer except multicast, and per-peer echo fields are explicit on `PeerSpec`.

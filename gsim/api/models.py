@@ -262,7 +262,6 @@ class DdsConnectionCreate(BaseModel):
     use_topics: dict[str, Literal["publish", "subscribe", "both"]] | None = None
     domain_id: int | None = Field(default=None, ge=0)
     qos_file: str | None = None
-    qos_profile: str | None = None
     autostart: bool = True
 
     @field_validator("dds_interface", "unit", mode="before")
@@ -288,7 +287,7 @@ class DdsConnectionCreate(BaseModel):
             raise ValueError("Pick at least one topic to publish or subscribe")
         return self
 
-    @field_validator("qos_file", "qos_profile", mode="before")
+    @field_validator("qos_file", mode="before")
     @classmethod
     def _blank_is_default(cls, value: Any) -> Any:
         """A blank optional field means "core's default", not an empty string."""
@@ -312,8 +311,6 @@ class DdsConnectionCreate(BaseModel):
             config["domain_id"] = self.domain_id
         if self.qos_file and Path(self.qos_file).resolve() != Path(defaults["qos_file"]).resolve():
             config["qos_file"] = self.qos_file
-        if self.qos_profile:
-            config["qos_profile"] = self.qos_profile
         return config
 
 
