@@ -68,6 +68,10 @@ get nothing — that is the isolation guarantee, and it is mechanically checkabl
 # headless API only, for external programs / development
 .venv/Scripts/python.exe -m gsim --server        # http://127.0.0.1:8765/docs
 
+# headless API with backend hot reload: restarts on any .py change under gsim/ or core/
+# (in-memory state resets on each restart; open :8765 and press F5 after a UI rebuild)
+.venv3.10/Scripts/python.exe -m uvicorn gsim.api.app:create_app --factory --port 8765 --reload --reload-dir gsim --reload-dir core
+
 # UI dev server with hot reload (proxies /api and /ws to :8765)
 cd gsim/web && npm install && npm run dev
 
