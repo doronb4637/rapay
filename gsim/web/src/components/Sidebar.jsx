@@ -133,14 +133,17 @@ export default function Sidebar({
                     </span>
                     <span
                       className="block truncate font-mono text-meta text-slate-500"
-                      title={hexTitle(connection.unit_code, 'unitCode')}
+                      title={connection.config?.dds_idl ? undefined : hexTitle(connection.unit_code, 'unitCode')}
                     >
                       {/* A unit folder is a whole simulated unit: Event Gen runs it. */}
                       {connection.unit_dir && <span className="text-sky-400">unit · </span>}
-                      {/* DDS has no side; the unit IS its role in the Interface. */}
-                      {connection.protocol}/
-                      {connection.dds ? connection.dds.unit : sideLabel(connection.protocol, connection.side)} ·{' '}
-                      {hex(connection.unit_code, 2)}
+                      {/* DDS has no side; the unit IS its role in the Interface. An IDL
+                          unit has neither a unit nor a unitCode, only its file paths. */}
+                      {connection.config?.dds_idl ? connection.protocol : (<>
+                        {connection.protocol}/
+                        {connection.dds ? connection.dds.unit : sideLabel(connection.protocol, connection.side)} ·{' '}
+                        {hex(connection.unit_code, 2)}
+                      </>)}
                     </span>
                   </button>
 

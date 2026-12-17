@@ -32,7 +32,7 @@ from .registry import (
     resolve_route,
 )
 from .routekey import route_label
-from .runtime import GSimRuntime, get_runtime
+from .runtime import AUTO_ATTRIBUTES, GSimRuntime, get_runtime
 
 
 def entry_schema(unit_code: int, op_code: str, namespace: str) -> dict:
@@ -59,5 +59,5 @@ __all__ = [
     "field_targets", "interface_of_module", "known_unit_codes", "list_messages",
     "message_schema", "resolve_route", "entry_schema", "route_label",
     "dds_defaults", "dds_units", "idl_topics",
-    "GSimRuntime", "get_runtime",
+    "AUTO_ATTRIBUTES", "GSimRuntime", "get_runtime",
 ]

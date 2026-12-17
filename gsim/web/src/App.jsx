@@ -902,6 +902,13 @@ function toForm(connection) {
       use_topics: config.use_topics ?? null,
       domain_id: config.domain_id ?? '',
       qos_file: config.qos_file ?? '',
+      // A config saved before auto attributes existed gets the defaults.
+      stamp_time: config.auto_attributes?.stamp_time ?? true,
+      source_id: {
+        A_platformId: String(config.auto_attributes?.source_id?.A_platformId ?? 0),
+        A_systemId: String(config.auto_attributes?.source_id?.A_systemId ?? 0),
+        A_moduleId: String(config.auto_attributes?.source_id?.A_moduleId ?? 0),
+      },
     };
   }
   const entries = Object.entries(config.connections ?? {});

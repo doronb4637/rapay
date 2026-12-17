@@ -39,10 +39,10 @@ def client(monkeypatch):
         runtime.shutdown()
 
 
-def create(client, name, use_topics, idl=(IDL,), autostart=False):
+def create(client, name, use_topics, idl=(IDL,), autostart=False, **extra):
     return client.post("/api/connections", json={
         "name": name, "protocol": "dds", "dds_idl": list(idl),
-        "use_topics": use_topics, "autostart": autostart,
+        "use_topics": use_topics, "autostart": autostart, **extra,
     })
 
 
@@ -64,7 +64,10 @@ def test_topics_of_a_missing_file_is_404(client):
 def test_an_idl_connection_has_one_any_peer_and_saves_use_topics(client):
     assert create(client, "Idl", {STATUS: "both"}).status_code == 201
     connection = client.get("/api/connections/Idl").json()
-    assert connection["config"] == {"protocol": "dds", "dds_idl": [IDL], "use_topics": {STATUS: "both"}}
+    assert connection["config"] == {
+        "protocol": "dds", "dds_idl": [IDL], "use_topics": {STATUS: "both"},
+        "auto_attributes": {"stamp_time": True,
+                            "source_id": {"A_platformId": 0, "A_systemId": 0, "A_moduleId": 0}}}
     assert connection["peers"] == [{"name": "any", "unit_code": 0}]
     assert [row["name"] for row in client.get("/api/connections/Idl/messages",
                                               params={"unit_name": "any"}).json()] == [STATUS_LABEL]
@@ -101,7 +104,8 @@ def test_a_sample_sent_by_one_idl_connection_is_received_by_another(client):
         assert response.status_code == 200, response.text
         time.sleep(0.3)
     entry = received()[0]
-    assert entry["unit_name"] == "any"
+    assert entry["unit_name"] == "Sub"  # DDS names no sender: the row names its receiver
+    assert entry["peer_name"] == "any"
     assert entry["namespace"] == f"idl:{IDL}"
     schema = client.get(f"/api/schema/{entry['unit_code']}/{entry['op_code']}",
                         params={"namespace": entry["namespace"]})
@@ -142,6 +146,47 @@ def test_a_blank_time_of_data_generation_is_stamped_on_every_send(client):
     sent = client.post("/api/connections/Pub/send", json={
         "unit_name": "any", "op_code": _type_name(client), "payload": given}).json()
     assert sent["payload"]["A_timeOfDataGeneration"] == given["A_timeOfDataGeneration"]
+
+
+SOURCE = {"A_platformId": 70000, "A_systemId": -3, "A_moduleId": 9}
+
+
+def test_auto_attributes_are_saved_but_never_reach_core(client):
+    # Core refuses a DDS key it does not read, so a 201 means it never saw this one.
+    response = create(client, "Pub", {STATUS: "publish"},
+                      auto_attributes={"stamp_time": False, "source_id": SOURCE})
+    assert response.status_code == 201, response.text
+    assert response.json()["config"]["auto_attributes"] == {"stamp_time": False, "source_id": SOURCE}
+    imported = client.post("/api/connections/import", json={
+        "name": "Copy", "config": response.json()["config"], "autostart": False})
+    assert imported.status_code == 201, imported.text
+
+
+def test_a_new_dds_connection_stamps_time_by_default(client):
+    assert create(client, "Pub", {STATUS: "publish"}).json()["config"]["auto_attributes"] == {
+        "stamp_time": True, "source_id": {"A_platformId": 0, "A_systemId": 0, "A_moduleId": 0}}
+
+
+@pytest.mark.parametrize("source_id", [{"A_systemId": 1 << 15}, {"A_platformId": "x"}, {"A_other": 1}])
+def test_a_bad_default_source_id_is_refused(client, source_id):
+    assert create(client, "Pub", {STATUS: "publish"},
+                  auto_attributes={"source_id": source_id}).status_code == 422
+
+
+def test_auto_attributes_fill_a_blank_source_id_and_can_turn_time_off(client):
+    assert create(client, "Pub", {STATUS: "publish"}, autostart=True,
+                  auto_attributes={"stamp_time": False, "source_id": SOURCE}).status_code == 201
+    assert wait_for(lambda: client.get("/api/connections/Pub").json()["running"])
+    sender = runtime_module.get_runtime().sender("Pub", "any", _type_name(client), {})
+    sent = sender.fire().payload
+    assert sent["A_sourceID"] == SOURCE
+    assert sender.message.A_sourceID.A_platformId == 70000
+    assert sent["A_timeOfDataGeneration"] == {"A_seconds": 0, "A_nanoseconds": 0}
+
+    own = {"A_platformId": 1, "A_systemId": 0, "A_moduleId": 0}
+    sent = client.post("/api/connections/Pub/send", json={
+        "unit_name": "any", "op_code": _type_name(client), "payload": {"A_sourceID": own}}).json()
+    assert sent["payload"]["A_sourceID"] == own
 
 
 def test_a_char_sequence_string_is_a_bounded_text_field():

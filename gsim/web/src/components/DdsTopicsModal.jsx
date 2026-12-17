@@ -8,7 +8,7 @@
  */
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { Button, IconButton, Input, cx } from './ui';
+import { Button, IconButton, Input, Switch } from './ui';
 import { shortName } from '../lib/format';
 
 const DIRECTION = {
@@ -89,24 +89,5 @@ export default function DdsTopicsModal({ topics, value, onDone, onClose }) {
         </footer>
       </div>
     </div>
-  );
-}
-
-function Switch({ on, label, onClick }) {
-  return (
-    <button
-      type="button" role="switch" aria-checked={on} aria-label={label} onClick={onClick}
-      className={cx(
-        'relative h-5 w-9 rounded-full border transition-colors',
-        on ? 'border-emerald-600 bg-emerald-600/70' : 'border-slate-600 bg-slate-800',
-      )}
-    >
-      <span
-        className={cx(
-          'absolute top-0.5 h-3.5 w-3.5 rounded-full bg-slate-100 transition-all',
-          on ? 'left-[1.1rem]' : 'left-0.5',
-        )}
-      />
-    </button>
   );
 }

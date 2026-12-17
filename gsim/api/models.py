@@ -26,6 +26,7 @@ from gsim.core_gateway import (
     BEHAVIOUR_MAX_DELAY_MS,
     BEHAVIOUR_MODES,
     BEHAVIOUR_TRIGGERS,
+    AUTO_ATTRIBUTES,
     dds_defaults,
 )
 
@@ -239,6 +240,29 @@ class IrsConnectionCreate(BaseModel):
         return config
 
 
+class SourceId(BaseModel):
+    """The `A_sourceID` (`T_Identifier`) GSim puts on a sent sample whose own is all zero."""
+    model_config = ConfigDict(extra="forbid")
+
+    A_platformId: int = Field(default=0, ge=-(1 << 31), le=(1 << 31) - 1)
+    A_systemId: int = Field(default=0, ge=-(1 << 15), le=(1 << 15) - 1)
+    A_moduleId: int = Field(default=0, ge=-(1 << 15), le=(1 << 15) - 1)
+
+
+class AutoAttributes(BaseModel):
+    """GSim-only fields stamped onto every DDS sample a connection sends.
+
+    `stamp_time`: a sample whose `A_timeOfDataGeneration` is 0,0 is sent with
+    the current time. `source_id`: a sample whose `A_sourceID` is all zero is
+    sent with this one. A value the form sets itself always wins. Saved in the
+    connection's config; `runtime.create` removes it before core sees it.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    stamp_time: bool = True
+    source_id: SourceId = Field(default_factory=SourceId)
+
+
 class DdsConnectionCreate(BaseModel):
     """A DDS node: ONE unit of a generated DDS Interface (`dds_interface` +
     `unit`), or a unit with no Interface (`dds_idl` + `use_topics`).
@@ -262,6 +286,7 @@ class DdsConnectionCreate(BaseModel):
     use_topics: dict[str, Literal["publish", "subscribe", "both"]] | None = None
     domain_id: int | None = Field(default=None, ge=0)
     qos_file: str | None = None
+    auto_attributes: AutoAttributes = Field(default_factory=AutoAttributes)
     autostart: bool = True
 
     @field_validator("dds_interface", "unit", mode="before")
@@ -296,10 +321,10 @@ class DdsConnectionCreate(BaseModel):
         return value
 
     def to_core_config(self) -> dict[str, Any]:
-        """Only the keys core reads for DDS. `domain_id`/`qos_file` are left
-        out when they equal core's defaults, so a saved session does not pin
-        one install's absolute QoS path into every other machine it is loaded
-        on."""
+        """The keys core reads for DDS, plus GSim's own `auto_attributes`.
+        `domain_id`/`qos_file` are left out when they equal core's defaults, so
+        a saved session does not pin one install's absolute QoS path into every
+        other machine it is loaded on."""
         defaults = dds_defaults()
         if self.dds_idl is None:
             config: dict[str, Any] = {
@@ -311,6 +336,7 @@ class DdsConnectionCreate(BaseModel):
             config["domain_id"] = self.domain_id
         if self.qos_file and Path(self.qos_file).resolve() != Path(defaults["qos_file"]).resolve():
             config["qos_file"] = self.qos_file
+        config[AUTO_ATTRIBUTES] = self.auto_attributes.model_dump()
         return config
 
 

@@ -9,7 +9,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, FolderOpen, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
-import { Badge, Button, Field, IconButton, Input, PathInput, Select, cx, sideLabel } from './ui';
+import { Badge, Button, Field, IconButton, Input, PathInput, Select, Switch, cx, sideLabel } from './ui';
 import FilePickerModal from './FilePickerModal';
 import DdsTopicsModal from './DdsTopicsModal';
 import { api } from '../api';
@@ -73,7 +73,16 @@ const BLANK = {
   // DDS IDL mode: pyIdl files and {topic: 'both'|'publish'|'subscribe'|'off'};
   // null until the first catalogue load fills it.
   dds_mode: 'interface', dds_idl: [''], use_topics: null,
+  // DDS auto attributes (GSim only): stamp a blank time, fill a blank A_sourceID.
+  stamp_time: true, source_id: { A_platformId: '0', A_systemId: '0', A_moduleId: '0' },
 };
+
+// The three `T_Identifier` fields of `A_sourceID`, with their IDL integer ranges.
+const SOURCE_ID_FIELDS = [
+  ['A_platformId', -(2 ** 31), 2 ** 31 - 1],
+  ['A_systemId', -(2 ** 15), 2 ** 15 - 1],
+  ['A_moduleId', -(2 ** 15), 2 ** 15 - 1],
+];
 
 const canBrowseQos = () => typeof window !== 'undefined' && !!window.pywebview?.api?.browse_qos_file;
 const canBrowseIdl = () => typeof window !== 'undefined' && !!window.pywebview?.api?.browse_idl_files;
@@ -170,6 +179,8 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
   const pressStartedOnBackdrop = useRef(false);
 
   const isDds = form.protocol === 'dds';
+  // DDS only: 'connection' or 'auto' (the Auto attributes tab).
+  const [tab, setTab] = useState('connection');
   const showEcho = ECHO_PROTOCOLS.has(form.protocol);
   const showSharedStructures = sharedStructures(form);
 
@@ -383,6 +394,13 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
     if (domain !== '' && !/^\d+$/.test(domain)) {
       return setError('Domain ID must be a non-negative whole number.');
     }
+    const badSource = SOURCE_ID_FIELDS.find(([key, min, max]) => {
+      const text = String(form.source_id[key]).trim();
+      return !/^-?\d+$/.test(text) || Number(text) < min || Number(text) > max;
+    });
+    if (badSource) {
+      return setError(`Auto attributes: ${badSource[0]} must be a whole number from ${badSource[1]} to ${badSource[2]}.`);
+    }
     setBusy(true);
     setError(null);
     try {
@@ -394,6 +412,11 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
           : { dds_interface: ddsInterface, unit: form.unit }),
         domain_id: domain === '' ? null : Number(domain),
         qos_file: String(form.qos_file ?? '').trim() || null,
+        auto_attributes: {
+          stamp_time: form.stamp_time,
+          source_id: Object.fromEntries(
+            SOURCE_ID_FIELDS.map(([key]) => [key, Number(String(form.source_id[key]).trim())])),
+        },
       });
       onClose();
     } catch (err) {
@@ -454,7 +477,8 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
 
     // The form state carries the DDS fields too; IrsConnectionCreate forbids extra keys.
     const {
-      dds_interface, unit, domain_id, qos_file, dds_mode, dds_idl, use_topics, ...irsForm
+      dds_interface, unit, domain_id, qos_file, dds_mode, dds_idl, use_topics,
+      stamp_time, source_id, ...irsForm
     } = form;
     setBusy(true);
     setError(null);
@@ -517,8 +541,26 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
           <IconButton icon={X} title="Close" onClick={onClose} className="ml-auto" />
         </header>
 
+        {isDds && (
+          <nav role="tablist" className="flex shrink-0 gap-1 border-b border-slate-800 px-4">
+            {[['connection', 'Connection'], ['auto', 'Auto attributes']].map(([key, label]) => (
+              <button
+                key={key} type="button" role="tab" aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={cx(
+                  '-mb-px border-b-2 px-2.5 py-2 text-body font-medium transition-colors',
+                  tab === key ? 'border-sky-500 text-slate-100' : 'border-transparent text-slate-400 hover:text-slate-200',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
+
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+            {isDds && tab === 'auto' ? <AutoAttributes form={form} set={set} /> : (<>
             <Section title="Identity">
               <Field label="Name" htmlFor="c-name">
                 <Input
@@ -823,6 +865,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                 </div>
               </Section>
             )}
+            </>)}
 
             {error && (
               <div className="flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
@@ -868,6 +911,35 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
         />
       )}
     </div>
+  );
+}
+
+/** The Auto attributes tab: what GSim fills into every sample a DDS connection sends. */
+function AutoAttributes({ form, set }) {
+  return (
+    <Section title="Auto attributes" hint="filled into every message this connection sends, unless the message sets its own">
+      <div className="flex items-center gap-2.5">
+        <Switch
+          on={form.stamp_time} label="Set message time automatically"
+          onClick={() => set('stamp_time', !form.stamp_time)}
+        />
+        <span className="text-body text-slate-300">Set message time automatically</span>
+        <span className="font-mono text-meta text-slate-500">A_timeOfDataGeneration</span>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-meta font-medium text-slate-500">Default source ID · A_sourceID</span>
+        <div className="flex gap-3">
+          {SOURCE_ID_FIELDS.map(([key]) => (
+            <Field key={key} label={key}>
+              <Input
+                value={form.source_id[key]} inputMode="numeric" placeholder="0"
+                onChange={(e) => set('source_id', { ...form.source_id, [key]: e.target.value.replace(/[^0-9-]/g, '') })}
+              />
+            </Field>
+          ))}
+        </div>
+      </div>
+    </Section>
   );
 }
 

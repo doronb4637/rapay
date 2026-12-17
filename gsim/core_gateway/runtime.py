@@ -65,6 +65,10 @@ LOG_LIMIT = 2000
 #: in milliseconds) while capping how long a single click can visibly stall.
 CONNECT_GRACE_SECONDS = 0.5
 
+#: The GSim-only config key of a DDS connection's auto attributes
+#: (`api.models.AutoAttributes`). Kept in the saved config, never handed to core.
+AUTO_ATTRIBUTES = "auto_attributes"
+
 #: EVERY message is published. A 1kHz route is genuinely ~1000 events a second
 #: per direction, and the console has to be able to show that a 1ms schedule is
 #: really firing at 1ms -- a sampled feed makes consecutive rows read as the
@@ -85,7 +89,7 @@ class LogEntry:
     seq: int
     direction: str          # "sent" | "received"
     connection_name: str    # which GSim connection owns this entry (the console is global)
-    unit_name: str          # OUR name when sent, the SENDER's configured name when received
+    unit_name: str          # OUR name when sent, the SENDER's configured name when received (DDS: ours)
     peer_name: str          # the other end: the destination peer when sent, the sender when received
     unit_code: int          # the sending unit's code -- ours on send, theirs on receive
     op_code: int | str      # an IRS opcode, or a DDS topic name
@@ -627,7 +631,9 @@ class GSimRuntime:
                                       unit=host.runtime.link.unit, host=host)
             self._attach_host(record)
         else:
-            unit = self._manager.create(manager_key, config)
+            # Core refuses keys it does not read for DDS.
+            core_config = {key: value for key, value in config.items() if key != AUTO_ATTRIBUTES}
+            unit = self._manager.create(manager_key, core_config)
             record = ConnectionRecord(name=name, config=config, unit=unit)
         with self._lock:
             self._conn_records[name] = record
@@ -910,13 +916,27 @@ class GSimRuntime:
         """
         record = self.get(connection_name)
         prepared = record.prepare(unit_name, op_code, payload)
-        # A DDS time stamp left at 0,0 means "now": GSim fills it on every fire.
-        stamp = getattr(prepared.message, "A_timeOfDataGeneration", None)
+        message, sent_payload = prepared.message, prepared.payload
+        auto = record.config.get(AUTO_ATTRIBUTES, {})
+        # A blank (all-zero) A_sourceID takes the connection's default source id.
+        source_id = auto.get("source_id")
+        own_id = getattr(message, "A_sourceID", None)
+        if source_id and own_id is not None and not (
+                own_id.A_platformId or own_id.A_systemId or own_id.A_moduleId):
+            own_id.A_platformId = source_id["A_platformId"]
+            own_id.A_systemId = source_id["A_systemId"]
+            own_id.A_moduleId = source_id["A_moduleId"]
+            sent_payload = {**sent_payload, "A_sourceID": {
+                "A_platformId": own_id.A_platformId, "A_systemId": own_id.A_systemId,
+                "A_moduleId": own_id.A_moduleId}}
+        # A time stamp left at 0,0 means "now", filled on every fire, unless the connection turned it off.
+        stamp = getattr(message, "A_timeOfDataGeneration", None)
         return PreparedSend(
             runtime=self, record=record, unit_name=unit_name, op_code=op_code,
-            message=prepared.message, message_name=prepared.name,
-            namespace=prepared.namespace, payload=prepared.payload,
-            stamp_time=stamp is not None and stamp.A_seconds == 0 and stamp.A_nanoseconds == 0,
+            message=message, message_name=prepared.name,
+            namespace=prepared.namespace, payload=sent_payload,
+            stamp_time=auto.get("stamp_time", True) and stamp is not None
+            and stamp.A_seconds == 0 and stamp.A_nanoseconds == 0,
         )
 
     def send(self, connection_name: str, unit_name: str, op_code: int | str,
@@ -1136,11 +1156,13 @@ class GSimRuntime:
         if (direction == "received" and error is None
                 and not self.filters.admits(record.name, unit_name, op_code, payload)):
             return None
+        # DDS names no sender, so a received row names the connection that received it.
+        shown = record.name if direction == "received" and record.dds is not None else unit_name
         entry = LogEntry(
             seq=next(self._seq),
             direction=direction,
             connection_name=record.name,
-            unit_name=unit_name,
+            unit_name=shown,
             peer_name=peer_name or unit_name,
             unit_code=unit_code,
             op_code=op_code,
