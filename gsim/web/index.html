@@ -9,12 +9,14 @@
          white flash. Values are slate-950 of each theme in src/styles.css. -->
     <style>
       html { background: #070d19; color-scheme: dark; }
-      html[data-theme='light'] { background: #d6dce4; color-scheme: light; }
+      html[data-theme='graphite'] { background: #18191b; }
+      html[data-theme='light'] { background: #dcdde0; color-scheme: light; }
     </style>
     <script>
       try {
-        if (localStorage.getItem('gsim.theme') === 'light') {
-          document.documentElement.setAttribute('data-theme', 'light');
+        const theme = localStorage.getItem('gsim.theme');
+        if (theme === 'graphite' || theme === 'light') {
+          document.documentElement.setAttribute('data-theme', theme);
         }
       } catch {}
     </script>

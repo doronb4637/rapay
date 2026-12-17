@@ -20,7 +20,7 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Dark: lifted navy.
+   Default: lifted navy.
 
    Stock slate put the ground at near-black #020618 and body text at 14.5:1 on
    panels -- glare over a long session. This keeps the navy hue but lifts the
@@ -36,10 +36,10 @@
    slate-800. sky-600/700 are the primary button and its (darker) hover, at
    5.4 and 7.0:1 under white text.
 
-   Scoped to "not light" so nothing set here can leak into a step the light
-   block does not redefine.
+   Scoped to "no theme chosen" so nothing set here can leak into a step another
+   theme does not redefine.
 --------------------------------------------------------------------------- */
-:root:not([data-theme='light']) {
+:root:not([data-theme]) {
     --color-slate-950: #070d19;
     --color-slate-900: #111a2c;
     --color-slate-800: #1c2740;
@@ -71,12 +71,73 @@
 }
 
 /* ---------------------------------------------------------------------------
+   Dark: graphite.
+
+   Neutral grey surfaces, so colour is left to mean something: periwinkle for
+   sent and interactive, moss for received and live, amber for pending, coral
+   for errors. The positional roles are unchanged (950 ground, 900 panel, 800
+   raised/borders, 700 control borders, 600 dimmest text ... 50 brightest), so
+   no component changes. Text measured on slate-900 / slate-800:
+
+       600  #9a9da3   5.8 / 4.7      400  #b4b7bc   7.8 / 6.4
+       500  #a6a9af   6.7 / 5.5      200  #dadbde  11.4 / 9.3
+
+   Every accent text step stays >= 4.5:1 on slate-800. sky-600/700 are the
+   primary button and its (darker) hover, at 5.5 and 7.1:1 under white text.
+
+   The dark end of each accent (600-950) is set too: left at Tailwind's values
+   those tints and borders keep the old blue and green hues.
+--------------------------------------------------------------------------- */
+:root[data-theme='graphite'] {
+    --color-slate-950: #18191b;
+    --color-slate-900: #222326;
+    --color-slate-800: #303236;
+    --color-slate-700: #42454a;
+    --color-slate-600: #9a9da3;
+    --color-slate-500: #a6a9af;
+    --color-slate-400: #b4b7bc;
+    --color-slate-300: #cacccf;
+    --color-slate-200: #dadbde;
+    --color-slate-100: #e8e9ea;
+    --color-slate-50: #f5f5f6;
+
+    --color-sky-200: #d5dbff;
+    --color-sky-300: #b9c3ff;
+    --color-sky-400: #a1aefc;
+    --color-sky-500: #7f8ef0;
+    --color-sky-600: #4f5fc9;
+    --color-sky-700: #414fad;
+    --color-sky-800: #36428f;
+    --color-sky-900: #2d3774;
+    --color-sky-950: #20264b;
+    --color-emerald-300: #bfe08c;
+    --color-emerald-400: #a6cf6b;
+    --color-emerald-500: #8fba52;
+    --color-emerald-600: #6b9136;
+    --color-emerald-700: #53722a;
+    --color-emerald-800: #415922;
+    --color-emerald-900: #35481d;
+    --color-emerald-950: #232f15;
+    --color-amber-300: #f5c77e;
+    --color-amber-400: #ecb053;
+    --color-amber-500: #d89b3d;
+    --color-amber-900: #5a4016;
+    --color-amber-950: #36270f;
+    --color-rose-200: #ffc9c4;
+    --color-rose-300: #ffa39b;
+    --color-rose-400: #f6877d;
+    --color-rose-500: #e66a60;
+    --color-rose-900: #6d2a25;
+    --color-rose-950: #401a18;
+}
+
+/* ---------------------------------------------------------------------------
    Light mode.
 
    Tailwind v4 compiles every solid colour to `var(--color-<name>)`, so the
    whole app can be re-themed by redefining those variables instead of adding a
-   `dark:` variant to some 700 class names across 15 components. Nothing outside
-   this block knows a second theme exists.
+   `dark:` variant to some 700 class names across 15 components. No
+   component knows more than one theme exists.
 
    The slate ramp is INVERTED rather than replaced, because the UI uses it
    positionally and consistently: 950 is the ground, 900 panels, 800 raised /
@@ -90,58 +151,62 @@
    bright room -- which is the entire point of the mode.
 --------------------------------------------------------------------------- */
 :root[data-theme='light'] {
-    /* Dimmed day: a light theme with no pure white, about 15% below paper
-       brightness so it stays easy in a dim room. Same roles as the dark ramp
-       (950 ground, 900 panel, 800 raised/borders, 700 control borders, 600 the
-       dimmest text ... 50 the brightest). Measured on panel / raised: 600 at
-       5.0 / 4.4, 500 at 5.4 / 4.7, body (200) at 10.4 / 9.1. */
-    --color-slate-950: #d6dce4;
-    --color-slate-900: #e4e9ef;
-    --color-slate-800: #d4dbe4;
-    --color-slate-700: #bcc6d2;
-    --color-slate-600: #56627a;
-    --color-slate-500: #515e72;
-    --color-slate-400: #3f4b5d;
-    --color-slate-300: #323d4e;
-    --color-slate-200: #283344;
-    --color-slate-100: #1c2635;
-    --color-slate-50: #121a27;
+    /* Graphite light: neutral greys, the light partner to the Graphite dark
+       theme. No pure white, so it stays easy in a dim room. Same roles as the
+       dark ramp (950 ground, 900 panel, 800 raised/borders, 700 control
+       borders, 600 the dimmest text ... 50 the brightest). Measured on panel /
+       raised: 600 at 5.5 / 4.9, 500 at 6.2 / 5.5, body (200) at 12.6 / 11.1. */
+    --color-slate-950: #dcdde0;
+    --color-slate-900: #eeeef0;
+    --color-slate-800: #e0e1e4;
+    --color-slate-700: #c2c4c9;
+    --color-slate-600: #5c5f66;
+    --color-slate-500: #54575e;
+    --color-slate-400: #42454b;
+    --color-slate-300: #34373c;
+    --color-slate-200: #27292d;
+    --color-slate-100: #1b1d20;
+    --color-slate-50: #101113;
 
     /* Accents, mid-tone rather than near-black, each on its own hue so the
-       console's sky=sent / emerald=received coding survives the switch. Every
-       text step is >= 4.5 on both panel and raised, measured as PAINTED where a
-       class adds alpha (`emerald-500/80`, `amber-500/90`). 600/700 are the
-       primary button and its hover: white on them is 5.5 / 7.2. */
-    --color-sky-700: #1c5c88;
-    --color-sky-600: #246f9f;
-    --color-sky-500: #2b74a8;
-    --color-sky-400: #1d6594;
-    --color-sky-300: #1c5c88;
-    --color-sky-200: #174d73;
-    --color-emerald-500: #0f4d36;
-    --color-emerald-400: #1b6d4d;
-    --color-emerald-300: #1a6447;
-    --color-rose-400: #b3284a;
-    --color-rose-300: #a01f3e;
-    --color-rose-200: #8c1a36;
-    --color-amber-500: #6a3105;
-    --color-amber-400: #8a460d;
-    --color-amber-300: #7a3a0b;
+       console's sky=sent / emerald=received coding survives the switch:
+       periwinkle, moss, burnt orange, brick. Moss and orange are held well
+       apart because they are the running and waiting dots. Every text step is
+       >= 4.5 on both panel and raised, measured as PAINTED where a class adds
+       alpha (`emerald-500/80`, `amber-500/90`). sky-600/700 are the primary
+       button and its hover: white on them is 5.5 / 7.1. */
+    --color-sky-700: #414fad;
+    --color-sky-600: #4f5fc9;
+    --color-sky-500: #5664cf;
+    --color-sky-400: #4250b4;
+    --color-sky-300: #3845a3;
+    --color-sky-200: #2d388c;
+    --color-emerald-600: #4c8530;
+    --color-emerald-500: #234a12;
+    --color-emerald-400: #376a20;
+    --color-emerald-300: #2f5a1c;
+    --color-rose-500: #c2493c;
+    --color-rose-400: #ad3529;
+    --color-rose-300: #9c2d22;
+    --color-rose-200: #86241a;
+    --color-amber-500: #6b3400;
+    --color-amber-400: #994c00;
+    --color-amber-300: #824000;
 
     /* The dark end of each accent is only ever a tint (`bg-rose-950/30`,
        `border-sky-900/50`). Left at Tailwind's values those composite to muddy
        slabs, so in light they become pale tints of the same hue. */
-    --color-sky-950: #bae6fd;
-    --color-sky-900: #7dd3fc;
-    --color-sky-800: #38bdf8;
-    --color-emerald-950: #a7f3d0;
-    --color-emerald-900: #6ee7b7;
-    --color-emerald-800: #34d399;
-    --color-emerald-700: #059669;
-    --color-rose-950: #fecdd3;
-    --color-rose-900: #fda4af;
-    --color-amber-950: #fde68a;
-    --color-amber-900: #fcd34d;
+    --color-sky-950: #d5daf8;
+    --color-sky-900: #b5bdf0;
+    --color-sky-800: #8f9ae6;
+    --color-emerald-950: #d8e9cb;
+    --color-emerald-900: #b7d5a2;
+    --color-emerald-800: #93bd77;
+    --color-emerald-700: #58933b;
+    --color-rose-950: #f7d9d5;
+    --color-rose-900: #eab0a8;
+    --color-amber-950: #fae3c6;
+    --color-amber-900: #f0c38a;
 }
 
 @layer base {

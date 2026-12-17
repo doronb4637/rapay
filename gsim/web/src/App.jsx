@@ -14,10 +14,10 @@
  * the moment they land.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FolderCog, Moon, Sun, Timer, Upload } from 'lucide-react';
+import { Download, FolderCog, Moon, Sun, SunMoon, Timer, Upload } from 'lucide-react';
 import { api, openEventStream } from './api';
 import { buildSessionExport, parseSessionImport } from './lib/sessionFile';
-import { applyTheme, initialTheme } from './lib/theme';
+import { applyTheme, initialTheme, nextTheme } from './lib/theme';
 import { clamp, readPref, writePref } from './lib/prefs';
 import FilePickerModal from './components/FilePickerModal';
 import Sidebar from './components/Sidebar';
@@ -54,6 +54,13 @@ const LOG_VIEW_LIMIT = 30;
 //: change, so a stale preference cannot strand a panel off screen.
 const RAIL = { min: 208, max: 420, initial: 256 };
 const CONSOLE = { min: 300, max: 720, initial: 432 };
+
+//: The theme button shows the theme a click switches to.
+const THEME_BUTTON = {
+  default: { icon: SunMoon, title: 'Switch to default mode' },
+  graphite: { icon: Moon, title: 'Switch to dark mode' },
+  light: { icon: Sun, title: 'Switch to light mode' },
+};
 
 export default function App() {
   const [connections, setConnections] = useState([]);
@@ -535,9 +542,9 @@ export default function App() {
         />
         <IconButton
           id="theme-toggle-btn"
-          icon={theme === 'light' ? Moon : Sun}
-          title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-          onClick={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
+          icon={THEME_BUTTON[nextTheme(theme)].icon}
+          title={THEME_BUTTON[nextTheme(theme)].title}
+          onClick={() => setTheme(nextTheme)}
         />
       </header>
 

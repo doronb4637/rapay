@@ -107,7 +107,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 
 ### Frontend
 - `FieldRenderer.jsx` is recursive and composes via `value` + `onChange(next)`, so form state is already the payload dict. Design tokens live only in `components/ui.jsx`.
-- Light mode is the single `:root[data-theme='light']` block in `styles.css`. Any accent class at a colour step that block does not define silently falls through to Tailwind's value, so check contrast.
+- Three themes, each one `:root` block in `styles.css`: default navy (no `data-theme`), dark (`graphite`) and `light`. `index.html` repeats each ground colour for first paint. Any accent class at a colour step a block does not define silently falls through to Tailwind's value, so check contrast.
 - Console auto-scroll keys on the newest entry's `seq`, never on `entries.length`, and the scroller sets `overflow-anchor: none`.
 - `scalarError`/`countInvalid` (`lib/schema.js`) flag a bad number as it is typed and disable Send and Behaviour; unparseable text is held as `NaN`. The server still validates every payload.
 - Growable arrays are capped by `maxArrayItems` (`lib/schema.js`) to what the sibling counter can hold. Compose drafts live in a ref `Map` in `App` so they survive remounts.
