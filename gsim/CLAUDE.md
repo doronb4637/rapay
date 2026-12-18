@@ -4,7 +4,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 
 ## Core Commands
 
-- Desktop app (free loopback port, PyWebView window): `.venv/Scripts/python.exe -m gsim`.
+- Desktop app (port 8766, or a free one if taken; PyWebView window): `.venv/Scripts/python.exe -m gsim`.
 - Headless API (docs at `http://127.0.0.1:8765/docs`): `.venv/Scripts/python.exe -m gsim --server`.
 - UI dev server with hot reload (proxies `/api` and `/ws` to :8765, see `gsim/web/vite.config.js`): `cd gsim/web && npm install && npm run dev`.
 - Production UI bundle (served at `/` from `gsim/web/ui_dist` when present): `cd gsim/web && npm run build`.
@@ -114,6 +114,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - `ContextMenu` dismisses by containment check, not capture-phase racing. Test UI actions with real `mousedown -> mouseup -> click`, not `element.click()`.
 
 ### Packaging (frozen app and MSI)
+- UI preferences live in the window's `localStorage`, which is keyed by port: the desktop app needs its fixed `DESKTOP_PORT` and `paths.WEBVIEW_DIR` to keep them. A second window on a fallback port starts from defaults.
 - `GSim.spec` `datas` and `gsim/paths.py` are one contract: every read-only directory under `BUNDLE_ROOT` must be copied at the same relative path. Edit them together.
 - `core` ships as data as well as being imported (`bootstrap.py` checks `CORE_ROOT`; structures load from real `.py` files). Structures files are not shipped, seeded or owned by GSim.
 - A windowed build has no `sys.stdout`/`sys.stderr`; `__main__._attach_streams` points them at `%LOCALAPPDATA%\GSim\logs\gsim.log`. Set `GSIM_BUILD_CONSOLE=1` for a console build.

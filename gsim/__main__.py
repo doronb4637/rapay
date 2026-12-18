@@ -34,11 +34,15 @@ from gsim.core_gateway import get_runtime
 #: desktop and browser modes open in the same place; `gsim/paths.py` is what
 #: makes all three correct in a checkout AND in the installed app.
 from gsim.paths import (
-    CONFIGS_DIR, DATA_ROOT, ICON, qos_start_dir, remember_qos_dir,
+    CONFIGS_DIR, DATA_ROOT, ICON, WEBVIEW_DIR, qos_start_dir, remember_qos_dir,
     remember_structures_dir, structures_start_dir)
 
 #: Where a windowed build's stdout/stderr go -- see `_attach_streams`.
 LOG_FILE = DATA_ROOT / "logs" / "gsim.log"
+
+#: Fixed because the browser keys the saved UI preferences by origin, port
+#: included. Not `--server`'s 8765, so both can run at once.
+DESKTOP_PORT = 8766
 
 
 def _start_dir(directory: Path, create: bool = False) -> str:
@@ -199,9 +203,13 @@ def _attach_streams() -> None:
     sys.stdout = sys.stderr = stream
 
 
-def _free_port() -> int:
+def _desktop_port() -> int:
+    """`DESKTOP_PORT`, or any free port when it is taken (a second window)."""
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
+        try:
+            sock.bind(("127.0.0.1", DESKTOP_PORT))
+        except OSError:
+            sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
 
 
@@ -221,12 +229,12 @@ def main() -> None:
     _attach_streams()
 
     parser = argparse.ArgumentParser(prog="gsim")
-    parser.add_argument("--port", type=int, default=None, help="default: an OS-assigned free port")
+    parser.add_argument("--port", type=int, default=None, help=f"default: {DESKTOP_PORT}, or 8765 with --server")
     parser.add_argument("--server", action="store_true",
                         help="run headless (API only), for external clients or development")
     args = parser.parse_args()
 
-    port = args.port or (8765 if args.server else _free_port())
+    port = args.port or (8765 if args.server else _desktop_port())
 
     if args.server:
         uvicorn.run(create_app(), host="127.0.0.1", port=port, log_level="info")
@@ -249,7 +257,8 @@ def main() -> None:
                           background_color="#070D19")
     # Blocks until the window closes. `icon` replaces the interpreter's default
     # Python logo in the title bar and taskbar (pywebview >= 5).
-    webview.start(icon=str(ICON) if ICON.is_file() else None)
+    webview.start(icon=str(ICON) if ICON.is_file() else None,
+                  private_mode=False, storage_path=str(WEBVIEW_DIR))
     # The daemon server thread is killed, not stopped, so its lifespan teardown
     # never runs; a still-open DDS participant would then hang interpreter exit.
     get_runtime().shutdown()

@@ -88,6 +88,10 @@ else:
 #: browsed from, then a sensible default.
 _UI_STATE_FILE = _user_data_root() / "ui-state.json"
 
+#: The desktop window's browser profile, which holds the UI preferences
+#: (`web/src/lib/prefs.js`, `theme.js`). Per-user in a checkout too.
+WEBVIEW_DIR = _user_data_root() / "webview"
+
 #: Where the structures picker opens when nothing has been browsed yet. A
 #: checkout keeps pointing at the repo's own `Structures` folder -- that is the
 #: convenience it was always for -- while the installed app, which now ships no

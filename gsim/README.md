@@ -62,7 +62,7 @@ get nothing — that is the isolation guarantee, and it is mechanically checkabl
 ## Running
 
 ```bash
-# desktop app (starts the API on a free loopback port, opens a native window)
+# desktop app (starts the API on loopback port 8766, opens a native window)
 .venv/Scripts/python.exe -m gsim
 
 # headless API only, for external programs / development
