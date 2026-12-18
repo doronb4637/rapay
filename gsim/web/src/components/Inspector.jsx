@@ -155,7 +155,7 @@ function ByteScope({ schema, payload, children }) {
 
 export default function Inspector({
   connectionName, selection, peers, destination, peerConnected, onSent, onBehaviour, behaviour,
-  draftKey, drafts, children,
+  draftKey, drafts, split, children,
 }) {
   if (!selection) {
     // The resting state of the app's largest panel. `children` is the link
@@ -185,6 +185,7 @@ export default function Inspector({
       behaviour={behaviour}
       draftKey={draftKey}
       drafts={drafts}
+      split={split}
     />
   ) : (
     <LogDetails key={selection.entry.seq} entry={selection.entry} />
@@ -196,7 +197,7 @@ export default function Inspector({
 /* ------------------------------------------------------------------ */
 function ComposeForm({
   connectionName, opCode, peers, destination, peerConnected, onSent, onBehaviour, behaviour,
-  draftKey, drafts,
+  draftKey, drafts, split,
 }) {
   const [schema, setSchema] = useState(null);
   const [payload, setPayloadState] = useState({});
@@ -293,7 +294,7 @@ function ComposeForm({
                   />
 
                   <div className="flex flex-col rounded-lg border border-slate-800 bg-slate-900/60 p-2">
-                    <FieldList fields={schema.fields} value={payload} onChange={setPayload} />
+                    <FieldList fields={schema.fields} value={payload} onChange={setPayload} split={split} />
                   </div>
 
                   {error && (

@@ -14,7 +14,7 @@
  * the moment they land.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FolderCog, Moon, Sun, SunMoon, Timer, Upload } from 'lucide-react';
+import { Columns2, Download, FolderCog, Moon, Sun, SunMoon, Timer, Upload } from 'lucide-react';
 import { api, openEventStream } from './api';
 import { buildSessionExport, parseSessionImport } from './lib/sessionFile';
 import { applyTheme, initialTheme, nextTheme } from './lib/theme';
@@ -170,6 +170,7 @@ export default function App() {
     clamp(readPref('rail.width', RAIL.initial), RAIL.min, RAIL.max));
   const [consoleWidth, setConsoleWidth] = useState(() =>
     clamp(readPref('console.width', CONSOLE.initial), CONSOLE.min, CONSOLE.max));
+  const [splitCompose, setSplitCompose] = useState(() => readPref('compose.split', true));
   const [showDeltas, setShowDeltas] = useState(() => readPref('console.deltas', false));
   // Remembered apart for unit folders, which start folded: their Unit panel is the point.
   const [linksFolded, setLinksFolded] = useState(() => readPref('links.folded', false));
@@ -187,6 +188,11 @@ export default function App() {
     const value = next === null ? CONSOLE.initial : clamp(next, CONSOLE.min, CONSOLE.max);
     setConsoleWidth(value);
     writePref('console.width', value);
+  };
+
+  const toggleSplitCompose = () => {
+    writePref('compose.split', !splitCompose);
+    setSplitCompose(!splitCompose);
   };
 
   const toggleDeltas = () => {
@@ -534,6 +540,13 @@ export default function App() {
 
         <span className="mx-1 h-4 w-px shrink-0 bg-slate-800" />
         <IconButton
+          icon={Columns2}
+          title={splitCompose ? 'Show Compose as one column' : 'Split Compose into two columns'}
+          aria-pressed={splitCompose}
+          onClick={toggleSplitCompose}
+          className={splitCompose ? '!text-sky-400' : undefined}
+        />
+        <IconButton
           icon={Timer}
           title={showDeltas ? 'Hide time between messages' : 'Show time between messages'}
           aria-pressed={showDeltas}
@@ -632,6 +645,7 @@ export default function App() {
             onSent={() => {}}
             draftKey={`${selectedName}:${destination}:${selection?.opCode}`}
             drafts={composeDrafts.current}
+            split={splitCompose}
             behaviour={composeBehaviour}
             onBehaviour={selected?.unit_dir ? undefined : ({ opCode, payload, messageName }) =>
               setBehaviourDraft({

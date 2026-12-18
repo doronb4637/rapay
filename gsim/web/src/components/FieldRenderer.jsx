@@ -26,7 +26,8 @@ import React from 'react';
 import { Braces, Hash, List, Plus, ToggleLeft, Trash2 } from 'lucide-react';
 import { Field, FieldRow, IconButton, Input, LEAF_GRID, Select, ValueCell, cx } from './ui';
 import {
-  counterSource, controlChars, defaultFor, derivedCounters, maxArrayItems, scalarError,
+  counterSource, controlChars, defaultFor, derivedCounters, dominantStruct, maxArrayItems,
+  scalarError, splitIndex,
 } from '../lib/schema';
 import { memberName, shortName } from '../lib/format';
 
@@ -47,13 +48,13 @@ export function itemPath(path, index) {
 }
 
 export default function FieldRenderer({
-  node, value, onChange, readOnly = false, depth = 0, maxItems = null, path = [],
+  node, value, onChange, readOnly = false, depth = 0, maxItems = null, path = [], split = false,
 }) {
   switch (node.kind) {
     case 'enum':
       return <EnumField node={node} value={value} onChange={onChange} readOnly={readOnly} path={path} />;
     case 'struct':
-      return <StructField node={node} value={value} onChange={onChange} readOnly={readOnly} depth={depth} path={path} />;
+      return <StructField node={node} value={value} onChange={onChange} readOnly={readOnly} depth={depth} path={path} split={split} />;
     case 'bitfield':
       return <BitFieldGroup node={node} value={value} onChange={onChange} readOnly={readOnly} depth={depth} path={path} />;
     case 'array':
@@ -376,7 +377,9 @@ function EnumField({ node, value, onChange, readOnly, path = [] }) {
 /* ------------------------------------------------------------------ */
 /* Nested structs                                                      */
 /* ------------------------------------------------------------------ */
-function StructField({ node, value, onChange, readOnly, depth, indexBadge, extraActions, path = [] }) {
+function StructField({
+  node, value, onChange, readOnly, depth, indexBadge, extraActions, path = [], split = false,
+}) {
   return (
     <Group
       icon={Braces}
@@ -393,6 +396,7 @@ function StructField({ node, value, onChange, readOnly, depth, indexBadge, extra
         readOnly={readOnly}
         depth={depth + 1}
         path={path}
+        split={split}
       />
     </Group>
   );
@@ -403,13 +407,18 @@ function StructField({ node, value, onChange, readOnly, depth, indexBadge, extra
  *
  * This is the level that knows about counted arrays, because an array's length
  * field is its SIBLING, not its child.
+ *
+ * `split` lays the fields out in two halves side by side when there is room,
+ * and stacks them in the same order when there is not. A struct that dominates
+ * the form keeps the full width and is split inside instead.
  */
 /** A field that renders as one label-and-control row, rather than as a section
  *  with a header and children of its own. Only these pair up two-across. */
 const isLeaf = (field) => ['scalar', 'enum', 'string', 'bool'].includes(field.kind);
 
-export function FieldList({ fields, value, onChange, readOnly, depth = 0, path = [] }) {
+export function FieldList({ fields, value, onChange, readOnly, depth = 0, path = [], split = false }) {
   const counters = derivedCounters(fields);
+  const dominant = split ? dominantStruct(fields) : undefined;
 
   const renderOne = (field) => {
     const setField = (next) => onChange({ ...value, [field.name]: next });
@@ -444,6 +453,7 @@ export function FieldList({ fields, value, onChange, readOnly, depth = 0, path =
         // Derived HERE because a counted array's limit lives in a sibling
         // field -- the array node alone cannot see it.
         maxItems={maxArrayItems(field, fields)}
+        split={field === dominant}
       />
     );
   };
@@ -459,27 +469,54 @@ export function FieldList({ fields, value, onChange, readOnly, depth = 0, path =
      struct dropped into a two-column grid would either be squeezed into half
      the width or need a span rule -- and the run boundary is exactly where the
      visual break belongs anyway. */
-  const runs = [];
-  for (const field of fields) {
-    const leaf = isLeaf(field);
-    const last = runs[runs.length - 1];
-    if (leaf && last?.leaf) last.fields.push(field);
-    else runs.push({ leaf, fields: [field] });
-  }
+  const renderColumn = (columnFields) => {
+    const runs = [];
+    for (const field of columnFields) {
+      const leaf = isLeaf(field);
+      const last = runs[runs.length - 1];
+      if (leaf && last?.leaf) last.fields.push(field);
+      else runs.push({ leaf, fields: [field] });
+    }
 
+    return (
+      <div className="@container flex min-w-0 flex-col">
+        {runs.map((run, index) =>
+          run.leaf ? (
+            <div key={index} className={LEAF_GRID}>
+              {run.fields.map(renderOne)}
+            </div>
+          ) : (
+            <div key={index} className="flex flex-col py-1">
+              {run.fields.map(renderOne)}
+            </div>
+          ),
+        )}
+      </div>
+    );
+  };
+
+  const renderHalves = (halvesFields) => {
+    const cut = splitIndex(halvesFields);
+    if (cut === halvesFields.length) return renderColumn(halvesFields);
+    return (
+      <div className="@container">
+        <div className="grid items-start gap-x-3 @4xl:grid-cols-2">
+          {renderColumn(halvesFields.slice(0, cut))}
+          {renderColumn(halvesFields.slice(cut))}
+        </div>
+      </div>
+    );
+  };
+
+  if (!split) return renderColumn(fields);
+  if (!dominant) return renderHalves(fields);
+
+  const at = fields.indexOf(dominant);
   return (
-    <div className="@container flex flex-col">
-      {runs.map((run, index) =>
-        run.leaf ? (
-          <div key={index} className={LEAF_GRID}>
-            {run.fields.map(renderOne)}
-          </div>
-        ) : (
-          <div key={index} className="flex flex-col py-1">
-            {run.fields.map(renderOne)}
-          </div>
-        ),
-      )}
+    <div className="flex flex-col">
+      {renderHalves(fields.slice(0, at))}
+      {renderColumn([dominant])}
+      {renderHalves(fields.slice(at + 1))}
     </div>
   );
 }

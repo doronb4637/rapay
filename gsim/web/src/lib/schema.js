@@ -156,6 +156,40 @@ export function controlChars(node) {
   return 10;
 }
 
+/** Roughly how many lines a field takes on screen, headers included. */
+function lineCount(node) {
+  switch (node.kind) {
+    case 'struct': return 1 + sumLines(node.fields);
+    case 'bitfield': return 1 + node.bits.length;
+    case 'array': return 1 + (node.length === 'fixed' ? node.size : 1) * lineCount(node.item);
+    default: return 1;
+  }
+}
+
+const sumLines = (fields) => fields.reduce((sum, field) => sum + lineCount(field), 0);
+
+/** The struct holding over two thirds of the form, which would leave one half nearly empty. */
+export function dominantStruct(fields) {
+  const total = sumLines(fields);
+  return fields.find((field) => field.kind === 'struct' && lineCount(field) * 3 > total * 2);
+}
+
+/**
+ * Where to cut `fields` so the two halves are about equally tall, in order.
+ * Reads the schema and never the value, so no field changes side while editing.
+ */
+export function splitIndex(fields) {
+  const total = sumLines(fields);
+  let left = 0;
+  let best = { index: fields.length, height: total };
+  fields.forEach((field, index) => {
+    left += lineCount(field);
+    const height = Math.max(left, total - left);
+    if (height < best.height) best = { index: index + 1, height };
+  });
+  return best.index;
+}
+
 /**
  * Why a scalar's value cannot be sent, or `null` when it can. Blank is valid:
  * the server sends it as 0. `NaN` is what the form stores for unparseable text.
