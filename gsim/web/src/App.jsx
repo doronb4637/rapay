@@ -61,6 +61,10 @@ const COMPOSE_WIDTH = 560;
 const fitConsole = (chosen, railWidth) =>
   clamp(window.innerWidth - railWidth - COMPOSE_WIDTH, CONSOLE.min, chosen);
 
+//: Not ready for users yet: each flag hides its title-bar button.
+const SHOW_EVENT_GENERATION = false;
+const SHOW_SPLIT_COMPOSE = false;
+
 //: The theme button shows the theme a click switches to.
 const THEME_BUTTON = {
   default: { icon: SunMoon, title: 'Switch to default mode' },
@@ -179,7 +183,9 @@ export default function App() {
     clamp(readPref('console.width', CONSOLE.initial), CONSOLE.min, CONSOLE.max));
   const [consoleWidth, setConsoleWidth] = useState(() =>
     fitConsole(chosenConsoleWidth.current, railWidth));
-  const [splitCompose, setSplitCompose] = useState(() => readPref('compose.split', true));
+  // A stored preference is ignored while hidden: there would be no button to undo it.
+  const [splitCompose, setSplitCompose] = useState(() =>
+    SHOW_SPLIT_COMPOSE && readPref('compose.split', false));
   const [showDeltas, setShowDeltas] = useState(() => readPref('console.deltas', false));
   // Remembered apart for unit folders, which start folded: their Unit panel is the point.
   const [linksFolded, setLinksFolded] = useState(() => readPref('links.folded', false));
@@ -516,9 +522,11 @@ export default function App() {
         <Button icon={Upload} title="Load connections from a file" onClick={handleLoadConfigClick}>
           Load
         </Button>
-        <Button icon={FolderCog} title="Add a unit folder run by Event Gen" onClick={() => setUnitModal({})}>
-          Event Generation
-        </Button>
+        {SHOW_EVENT_GENERATION && (
+          <Button icon={FolderCog} title="Add a unit folder run by Event Gen" onClick={() => setUnitModal({})}>
+            Event Generation
+          </Button>
+        )}
 
         {/* How many behaviours are sending right now. */}
         <div className="mx-2 flex min-w-0 flex-1 items-baseline gap-3 overflow-hidden">
@@ -556,13 +564,15 @@ export default function App() {
         )}
 
         <span className="mx-1 h-4 w-px shrink-0 bg-slate-800" />
-        <IconButton
-          icon={Columns2}
-          title={splitCompose ? 'Show Compose as one column' : 'Split Compose into two columns'}
-          aria-pressed={splitCompose}
-          onClick={toggleSplitCompose}
-          className={splitCompose ? '!text-sky-400' : undefined}
-        />
+        {SHOW_SPLIT_COMPOSE && (
+          <IconButton
+            icon={Columns2}
+            title={splitCompose ? 'Show Compose as one column' : 'Split Compose into two columns'}
+            aria-pressed={splitCompose}
+            onClick={toggleSplitCompose}
+            className={splitCompose ? '!text-sky-400' : undefined}
+          />
+        )}
         <IconButton
           icon={Timer}
           title={showDeltas ? 'Hide time between messages' : 'Show time between messages'}
