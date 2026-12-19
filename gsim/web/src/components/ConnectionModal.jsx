@@ -638,6 +638,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                     <div key={index} className="flex items-end gap-2">
                       <Field>
                         <PathInput
+                          aria-label={`pyIdl file ${index + 1}`}
                           value={entry} required placeholder="C:\path\to\pyIdl\Radar_PSM.py"
                           onChange={(e) => set('dds_idl', form.dds_idl.map((s, i) => (i === index ? e.target.value : s)))}
                         />
@@ -769,7 +770,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                   <div className="flex items-end gap-2">
                     <Field label={index === 0 || !showSharedStructures ? 'Name' : undefined}>
                       <Input
-                        value={peer.name} required placeholder="Insert connected unit name"
+                        aria-label="Name" value={peer.name} required placeholder="Insert connected unit name"
                         onChange={(e) => setPeer(index, 'name', e.target.value)}
                         className="!font-sans"
                       />
@@ -780,6 +781,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                     >
                       <Input
                         type="number" min={0} max={65535} value={peer.port} required placeholder="—"
+                        aria-label="Port"
                         onChange={(e) => setPeer(index, 'port', e.target.value)}
                       />
                     </Field>
@@ -788,7 +790,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                       className="max-w-24"
                     >
                       <Input
-                        value={peer.unitCode} required placeholder="0x00"
+                        aria-label="unitCode" value={peer.unitCode} required placeholder="0x00"
                         onChange={(e) => setPeer(index, 'unitCode', maskCode(e.target.value))}
                       />
                     </Field>
@@ -1009,6 +1011,7 @@ function StructureList({ label, entries, onChange, onBrowse }) {
                 its only meaningful part out of view; focusing reveals the real
                 value, which is what gets submitted. */}
             <PathInput
+              aria-label={`IRS structures file ${index + 1}`}
               value={entry} required placeholder="C:\path\to\messages.py"
               onChange={(e) =>
                 onChange((list) => list.map((s, i) => (i === index ? e.target.value : s)))

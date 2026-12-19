@@ -17,6 +17,10 @@
     --text-body--line-height: 18px;
     --text-title: 15px;
     --text-title--line-height: 20px;
+
+    /* Edge of an editable control, >= 3:1 on the panel and on the control's own
+       fill. The other themes set their own below. */
+    --color-control: #5c6b86;
 }
 
 /* ---------------------------------------------------------------------------
@@ -100,6 +104,7 @@
     --color-slate-200: #dadbde;
     --color-slate-100: #e8e9ea;
     --color-slate-50: #f5f5f6;
+    --color-control: #74777d;
 
     --color-sky-200: #d5dbff;
     --color-sky-300: #b9c3ff;
@@ -167,6 +172,7 @@
     --color-slate-200: #27292d;
     --color-slate-100: #1b1d20;
     --color-slate-50: #101113;
+    --color-control: #787b82;
 
     /* Accents, mid-tone rather than near-black, each on its own hue so the
        console's sky=sent / emerald=received coding survives the switch:

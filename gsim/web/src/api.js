@@ -5,6 +5,8 @@ async function request(path, options = {}) {
   const response = await fetch(`${BASE}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
+  }).catch(() => {
+    throw new Error("Can't reach GSim. Check that it is running, then try again.");
   });
   if (!response.ok) {
     // FastAPI returns {detail: str} for HTTPException and

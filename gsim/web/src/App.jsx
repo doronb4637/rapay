@@ -54,6 +54,12 @@ const LOG_VIEW_LIMIT = 30;
 //: change, so a stale preference cannot strand a panel off screen.
 const RAIL = { min: 208, max: 420, initial: 256 };
 const CONSOLE = { min: 300, max: 720, initial: 432 };
+//: The width the console leaves for Compose, as far as its own minimum allows.
+const COMPOSE_WIDTH = 560;
+
+/** The chosen console width, shortened to what the window has room for. */
+const fitConsole = (chosen, railWidth) =>
+  clamp(window.innerWidth - railWidth - COMPOSE_WIDTH, CONSOLE.min, chosen);
 
 //: The theme button shows the theme a click switches to.
 const THEME_BUTTON = {
@@ -168,8 +174,11 @@ export default function App() {
   // about while it sat 900px empty.
   const [railWidth, setRailWidth] = useState(() =>
     clamp(readPref('rail.width', RAIL.initial), RAIL.min, RAIL.max));
-  const [consoleWidth, setConsoleWidth] = useState(() =>
+  // The width the user chose; `consoleWidth` is shorter while the window is narrow.
+  const chosenConsoleWidth = useRef(
     clamp(readPref('console.width', CONSOLE.initial), CONSOLE.min, CONSOLE.max));
+  const [consoleWidth, setConsoleWidth] = useState(() =>
+    fitConsole(chosenConsoleWidth.current, railWidth));
   const [splitCompose, setSplitCompose] = useState(() => readPref('compose.split', true));
   const [showDeltas, setShowDeltas] = useState(() => readPref('console.deltas', false));
   // Remembered apart for unit folders, which start folded: their Unit panel is the point.
@@ -186,9 +195,17 @@ export default function App() {
   };
   const resizeConsole = (next) => {
     const value = next === null ? CONSOLE.initial : clamp(next, CONSOLE.min, CONSOLE.max);
+    chosenConsoleWidth.current = value;
     setConsoleWidth(value);
     writePref('console.width', value);
   };
+
+  // Only a window resize refits, so a width dragged in a narrow window holds.
+  useEffect(() => {
+    const onResize = () => setConsoleWidth(fitConsole(chosenConsoleWidth.current, railWidth));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [railWidth]);
 
   const toggleSplitCompose = () => {
     writePref('compose.split', !splitCompose);

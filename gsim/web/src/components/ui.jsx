@@ -144,7 +144,7 @@ export function IconButton({ icon: Icon, title, variant = 'ghost', className, ..
 /* Form controls                                                       */
 /* ------------------------------------------------------------------ */
 const CONTROL = cx(
-  'w-full rounded-md border border-slate-700 bg-slate-950/60 px-2.5 py-1.5',
+  'w-full rounded-md border border-control bg-slate-950/60 px-2.5 py-1.5',
   'text-body text-slate-100 placeholder:text-slate-600',
   'transition-colors duration-100',
   'hover:border-slate-600',
@@ -152,8 +152,11 @@ const CONTROL = cx(
   'disabled:cursor-not-allowed disabled:bg-slate-900 disabled:text-slate-500',
 );
 
+/** The id a `Field` gives its control, so its label points at it. */
+const FieldId = React.createContext(undefined);
+
 export function Input({ className, ...rest }) {
-  return <input className={cx(CONTROL, 'font-mono', className)} {...rest} />;
+  return <input id={React.useContext(FieldId)} className={cx(CONTROL, 'font-mono', className)} {...rest} />;
 }
 
 /**
@@ -175,6 +178,7 @@ export function PathInput({ value, className, onFocus, onBlur, ...rest }) {
   const text = String(value ?? '');
   return (
     <input
+      id={React.useContext(FieldId)}
       className={cx(CONTROL, 'font-mono', className)}
       // `title` covers the hover case; focus covers select/copy.
       title={text || undefined}
@@ -199,26 +203,29 @@ export function abbreviatePath(text, segments = 3) {
 
 export function Select({ className, children, ...rest }) {
   return (
-    <select className={cx(CONTROL, 'cursor-pointer appearance-none pr-7', className)} {...rest}>
+    <select id={React.useContext(FieldId)} className={cx(CONTROL, 'cursor-pointer appearance-none pr-7', className)} {...rest}>
       {children}
     </select>
   );
 }
 
-/** Label + control + optional hint, in the standard vertical rhythm. */
+/** Label + one control + optional hint. The label is linked to the control; pass
+ *  `htmlFor` only when the control sets its own `id`. */
 export function Field({ label, type, hint, htmlFor, children, className }) {
+  const ownId = React.useId();
+  const id = htmlFor ?? ownId;
   return (
     <div className={cx('flex min-w-0 flex-1 flex-col gap-1', className)}>
       {label && (
         <label
-          htmlFor={htmlFor}
+          htmlFor={id}
           className="flex items-baseline gap-1.5 text-body font-medium text-slate-300"
         >
           {label}
           {type && <span className="font-mono text-meta text-slate-500">{type}</span>}
         </label>
       )}
-      {children}
+      <FieldId.Provider value={id}>{children}</FieldId.Provider>
       {hint && <span className="text-meta text-slate-500">{hint}</span>}
     </div>
   );
@@ -241,11 +248,10 @@ export function StatusDot({ on, pending, className }) {
     <span
       className={cx(
         'inline-block h-2 w-2 shrink-0 rounded-full transition-colors',
-        // `dot-live`/`dot-pending` (styles.css) are a halo in dark and a ring
-        // in light. The glow alone was invisible on white, which left an 8px
-        // hue difference doing the whole job for the most-scanned state in
-        // the app.
-        !on ? 'bg-slate-600' : pending ? 'bg-amber-400 dot-pending' : 'bg-emerald-400 dot-live',
+        // Pending is hollow so it differs from running by shape, not only hue.
+        !on
+          ? 'bg-slate-600'
+          : pending ? 'border-[1.5px] border-amber-400 dot-pending' : 'bg-emerald-400 dot-live',
         className,
       )}
     />
@@ -311,24 +317,77 @@ export function EmptyState({ icon: Icon, children }) {
  * Label on the left, control on the right.
  *
  * `chars` (`controlChars` in lib/schema.js) is the narrowest the control may
- * get. Text and padding step up once the enclosing `@container` is wide. `type`
- * is the label's tooltip. Must sit inside a `LEAF_GRID`.
+ * get. Text and padding step up once the enclosing `@container` is wide. The
+ * label's tooltip is its full name and `type`. Must sit inside a `LeafGrid`.
  */
-/** The grid `FieldRow`s sit in: label/box column pairs, one to three across with the container. */
-export const LEAF_GRID = cx(
-  'grid justify-start gap-x-3',
-  'grid-cols-[fit-content(16rem)_max-content]',
-  '@2xl:grid-cols-[repeat(2,fit-content(16rem)_max-content)]',
-  '@7xl:grid-cols-[repeat(3,fit-content(16rem)_max-content)]',
-);
+const PAIR_GAP = 12;      // gap-x-3, between a label and its box and between pairs
+const ROW_PADDING = 12;   // FieldRow's px-1.5, both sides
+const LABEL_MAX = 256;    // the fit-content(16rem) below
+
+/** How wide a row's label and box want to be, whatever the grid gave them. A box
+ *  counts its longest option, so picking one never needs more columns' room. */
+function naturalWidths(row) {
+  const [label, box] = row.children;
+  const { minWidth, maxWidth } = getComputedStyle(box);
+  const select = box.querySelector('select');
+  const texts = select ? Array.from(select.options, (option) => option.text)
+    : box.querySelector('input') ? [] : [box.textContent];
+  const longest = Math.max(0, ...texts.map((text) => text.length)) * 7.2 + 36;
+  const parts = Array.from(label.children, (part) => part.scrollWidth);
+  return {
+    label: Math.min(LABEL_MAX, parts.reduce((sum, width) => sum + width, 6 * (parts.length - 1))),
+    box: Math.min(parseFloat(maxWidth), Math.max(parseFloat(minWidth), longest)),
+  };
+}
+
+/** The most label/box pairs that fit across `width`, each column as wide as its widest row. */
+function pairsThatFit(rows, width) {
+  for (let count = rows.length; count > 1; count -= 1) {
+    let total = PAIR_GAP * (count - 1);
+    for (let column = 0; column < count; column += 1) {
+      const cells = rows.filter((_, index) => index % count === column);
+      total += Math.max(...cells.map((cell) => cell.label)) + PAIR_GAP
+        + Math.max(...cells.map((cell) => cell.box)) + ROW_PADDING;
+    }
+    if (total <= width) return count;
+  }
+  return 1;
+}
+
+/** The grid `FieldRow`s sit in: as many aligned label/box pairs across as fit.
+ *  Recounted when the grid's width changes, never while a value is typed. */
+export function LeafGrid({ children }) {
+  const ref = React.useRef(null);
+  const [pairs, setPairs] = React.useState(1);
+
+  React.useLayoutEffect(() => {
+    const grid = ref.current;
+    const fit = () => setPairs(pairsThatFit(Array.from(grid.children, naturalWidths), grid.clientWidth));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      className="grid min-w-0 flex-1 justify-start gap-x-3"
+      style={{ gridTemplateColumns: `repeat(${pairs}, fit-content(16rem) max-content)` }}
+    >
+      {children}
+    </div>
+  );
+}
 
 export function FieldRow({
-  label, type, hint, htmlFor, chars = 10, children, onPointerEnter, onPointerLeave, active,
+  label, type, hint, htmlFor, chars = 10, children, onPointerEnter, onPointerLeave, active, rowRef,
 }) {
   return (
-    // Two cells of the enclosing `LEAF_GRID` (subgrid), so labels and boxes line up
+    // Two cells of the enclosing `LeafGrid` (subgrid), so labels and boxes line up
     // and the row is only as wide as its longest label plus its widest box.
     <div
+      ref={rowRef}
       onMouseEnter={onPointerEnter}
       onMouseLeave={onPointerLeave}
       className={cx(
@@ -339,7 +398,7 @@ export function FieldRow({
     >
       <label
         htmlFor={htmlFor}
-        title={type}
+        title={type ? `${label} · ${type}` : label}
         className="flex min-w-0 items-baseline gap-1.5 text-body font-medium text-slate-300"
       >
         {/* The NAME must survive a narrow column, so the hint gives up space first. */}
