@@ -9,8 +9,9 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, FolderOpen, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
-import { Badge, Button, Field, IconButton, Input, PathInput, Select, cx, sideLabel } from './ui';
+import { Badge, Button, Field, IconButton, Input, PathInput, Select, Switch, cx, sideLabel } from './ui';
 import FilePickerModal from './FilePickerModal';
+import DdsTopicsModal from './DdsTopicsModal';
 import { api } from '../api';
 import { hex } from '../lib/format';
 
@@ -26,7 +27,8 @@ const SIDES = {
   multicast: ['receiver', 'sender'],
 };
 // DDS has no side: a node is one unit of a DDS Interface, and what it
-// publishes and subscribes is the Interface's to say.
+// publishes and subscribes is the Interface's to say -- or, in IDL mode, the
+// pyIdl files' topics it picks.
 const PROTOCOLS = [...Object.keys(SIDES), 'dds'];
 
 // Echo is a point-to-point heartbeat; core arms it per connected peer. It has
@@ -67,10 +69,23 @@ const BLANK = {
   unitCode: '', peers: [{ ...BLANK_PEER }], structures: [''],
   echo_opcode: '', echo_interval: '', echo_timeout: '',
   // DDS. Blank domain/QoS are filled with core's defaults once fetched.
-  dds_interface: '', unit: '', domain_id: '', qos_file: '', qos_profile: '',
+  dds_interface: '', unit: '', domain_id: '', qos_file: '',
+  // DDS IDL mode: pyIdl files and {topic: 'both'|'publish'|'subscribe'|'off'};
+  // null until the first catalogue load fills it.
+  dds_mode: 'interface', dds_idl: [''], use_topics: null,
+  // DDS auto attributes (GSim only): stamp a blank time, fill a blank A_sourceID.
+  stamp_time: true, source_id: { A_platformId: '0', A_systemId: '0', A_moduleId: '0' },
 };
 
+// The three `T_Identifier` fields of `A_sourceID`, with their IDL integer ranges.
+const SOURCE_ID_FIELDS = [
+  ['A_platformId', -(2 ** 31), 2 ** 31 - 1],
+  ['A_systemId', -(2 ** 15), 2 ** 15 - 1],
+  ['A_moduleId', -(2 ** 15), 2 ** 15 - 1],
+];
+
 const canBrowseQos = () => typeof window !== 'undefined' && !!window.pywebview?.api?.browse_qos_file;
+const canBrowseIdl = () => typeof window !== 'undefined' && !!window.pywebview?.api?.browse_idl_files;
 
 /**
  * Parse a unit/op code written as decimal ("31") or 0x-prefixed hex ("0x1F").
@@ -164,6 +179,8 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
   const pressStartedOnBackdrop = useRef(false);
 
   const isDds = form.protocol === 'dds';
+  // DDS only: 'connection' or 'auto' (the Auto attributes tab).
+  const [tab, setTab] = useState('connection');
   const showEcho = ECHO_PROTOCOLS.has(form.protocol);
   const showSharedStructures = sharedStructures(form);
 
@@ -220,6 +237,57 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
   }, [isDds, ddsInterface]);
   const chosenUnit = ddsUnits?.units.find((u) => u.name === form.unit) ?? null;
 
+  // DDS IDL mode: every topic of the pyIdl files, refetched when the list changes.
+  const isIdl = isDds && form.dds_mode === 'idl';
+  const [idlTopics, setIdlTopics] = useState(null);
+  const [idlError, setIdlError] = useState(null);
+  const [idlLoading, setIdlLoading] = useState(false);
+  const [topicsOpen, setTopicsOpen] = useState(false);
+  // A saved map (Edit) leaves out topics that were off; after the first load
+  // a missing topic is a new one, which starts on both.
+  const idlSeeded = useRef(false);
+  const idlFiles = form.dds_idl.map((file) => file.trim()).filter(Boolean);
+  const idlKey = idlFiles.join('\n');
+  useEffect(() => {
+    if (!isIdl || !idlFiles.length) {
+      setIdlTopics(null);
+      setIdlError(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setIdlLoading(true);
+      api.ddsTopics(idlFiles).then(
+        (result) => {
+          if (cancelled) return;
+          setIdlTopics(result.topics);
+          setIdlError(null);
+          setForm((f) => {
+            const missing = !idlSeeded.current && f.use_topics ? 'off' : 'both';
+            idlSeeded.current = true;
+            const next = {};
+            for (const topic of result.topics) next[topic.name] = f.use_topics?.[topic.name] ?? missing;
+            return { ...f, use_topics: next };
+          });
+        },
+        (err) => {
+          if (cancelled) return;
+          setIdlTopics(null);
+          setIdlError(err.message);
+        },
+      ).finally(() => !cancelled && setIdlLoading(false));
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isIdl, idlKey]);
+  const idlCounts = Object.values(form.use_topics ?? {}).reduce(
+    (counts, direction) => ({
+      publish: counts.publish + (direction === 'both' || direction === 'publish'),
+      subscribe: counts.subscribe + (direction === 'both' || direction === 'subscribe'),
+    }),
+    { publish: 0, subscribe: 0 },
+  );
+
   useEffect(() => {
     const onKey = (event) => event.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -240,7 +308,9 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
   const [picking, setPicking] = useState(null);
 
   const applyStructurePath = (path, { index, peerIndex, field }) => {
-    if (field) {
+    if (field === 'dds_idl') {
+      set('dds_idl', form.dds_idl.map((s, i) => (i === index ? path : s)));
+    } else if (field) {
       set(field, path);
     } else if (peerIndex === null) {
       set('structures', form.structures.map((s, i) => (i === index ? path : s)));
@@ -263,20 +333,29 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
   };
 
   /** The DDS Interface is a `.py` like a structures file; the QoS file is XML. */
-  const browseForDdsFile = async (field) => {
+  const browseForDdsFile = async (field, index = null) => {
     const isQos = field === 'qos_file';
-    const startPath = directoryOf(form[field]);
+    const startPath = directoryOf(index === null ? form[field] : form[field][index]);
     try {
       if (isQos && canBrowseQos()) {
         const path = await window.pywebview.api.browse_qos_file(form.qos_file || null);
         if (path) set(field, path);
+      } else if (field === 'dds_idl' && canBrowseIdl()) {
+        const paths = await window.pywebview.api.browse_idl_files();
+        if (!paths.length) return;
+        // The picked files take this row's place; blanks and repeats are dropped.
+        const next = form.dds_idl.flatMap((s, i) => (i === index ? paths : [s]));
+        const unique = [...new Set(next.map((s) => s.trim()).filter(Boolean))];
+        set('dds_idl', unique.length ? unique : ['']);
       } else if (!isQos && canBrowse) {
         const path = await window.pywebview.api.browse_structures_file();
-        if (path) set(field, path);
+        if (path) applyStructurePath(path, { index, field });
       } else {
         setPicking({
-          field, startPath, suffix: isQos ? '.xml' : '.py',
-          title: isQos ? 'Select a DDS QoS file' : 'Select a DDS Interface',
+          field, index, suffix: isQos ? '.xml' : '.py',
+          startPath: isQos ? (await api.fileRoots()).qos ?? startPath : startPath,
+          title: isQos ? 'Select a DDS QoS file'
+            : field === 'dds_idl' ? 'Select a pyIdl file' : 'Select a DDS Interface',
         });
       }
     } catch (err) {
@@ -300,12 +379,27 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
     }));
 
   const submitDds = async () => {
-    if (!form.unit) {
+    if (!isIdl && !form.unit) {
       return setError(ddsError ?? 'Pick a DDS Interface, then the unit this connection is.');
+    }
+    const useTopics = Object.fromEntries(
+      Object.entries(form.use_topics ?? {}).filter(([, direction]) => direction !== 'off'));
+    if (isIdl && !idlTopics) {
+      return setError(idlError ?? 'Add a pyIdl file and wait for its topics to load.');
+    }
+    if (isIdl && !Object.keys(useTopics).length) {
+      return setError('Pick at least one topic to publish or subscribe.');
     }
     const domain = String(form.domain_id).trim();
     if (domain !== '' && !/^\d+$/.test(domain)) {
       return setError('Domain ID must be a non-negative whole number.');
+    }
+    const badSource = SOURCE_ID_FIELDS.find(([key, min, max]) => {
+      const text = String(form.source_id[key]).trim();
+      return !/^-?\d+$/.test(text) || Number(text) < min || Number(text) > max;
+    });
+    if (badSource) {
+      return setError(`Auto attributes: ${badSource[0]} must be a whole number from ${badSource[1]} to ${badSource[2]}.`);
     }
     setBusy(true);
     setError(null);
@@ -313,11 +407,16 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
       await onSubmit({
         name: form.name,
         protocol: 'dds',
-        dds_interface: ddsInterface,
-        unit: form.unit,
+        ...(isIdl
+          ? { dds_idl: idlFiles, use_topics: useTopics }
+          : { dds_interface: ddsInterface, unit: form.unit }),
         domain_id: domain === '' ? null : Number(domain),
         qos_file: String(form.qos_file ?? '').trim() || null,
-        qos_profile: String(form.qos_profile ?? '').trim() || null,
+        auto_attributes: {
+          stamp_time: form.stamp_time,
+          source_id: Object.fromEntries(
+            SOURCE_ID_FIELDS.map(([key]) => [key, Number(String(form.source_id[key]).trim())])),
+        },
       });
       onClose();
     } catch (err) {
@@ -377,7 +476,10 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
     }
 
     // The form state carries the DDS fields too; IrsConnectionCreate forbids extra keys.
-    const { dds_interface, unit, domain_id, qos_file, qos_profile, ...irsForm } = form;
+    const {
+      dds_interface, unit, domain_id, qos_file, dds_mode, dds_idl, use_topics,
+      stamp_time, source_id, ...irsForm
+    } = form;
     setBusy(true);
     setError(null);
     try {
@@ -439,8 +541,26 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
           <IconButton icon={X} title="Close" onClick={onClose} className="ml-auto" />
         </header>
 
+        {isDds && (
+          <nav role="tablist" className="flex shrink-0 gap-1 border-b border-slate-800 px-4">
+            {[['connection', 'Connection'], ['auto', 'Auto attributes']].map(([key, label]) => (
+              <button
+                key={key} type="button" role="tab" aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={cx(
+                  '-mb-px border-b-2 px-2.5 py-2 text-body font-medium transition-colors',
+                  tab === key ? 'border-sky-500 text-slate-100' : 'border-transparent text-slate-400 hover:text-slate-200',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
+
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+            {isDds && tab === 'auto' ? <AutoAttributes form={form} set={set} /> : (<>
             <Section title="Identity">
               <Field label="Name" htmlFor="c-name">
                 <Input
@@ -506,8 +626,55 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
             {isDds && (
               <Section
                 title="DDS"
-                hint="the Interface decides our unit code, our peers and our topics"
+                hint={isIdl
+                  ? 'no Interface: pick the pyIdl files and the topics this node uses'
+                  : 'the Interface decides our unit code, our peers and our topics'}
               >
+                <ModeSwitch value={form.dds_mode} onChange={(mode) => set('dds_mode', mode)} />
+                {isIdl ? (<>
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-meta font-medium text-slate-500">pyIdl files</span>
+                  {form.dds_idl.map((entry, index) => (
+                    <div key={index} className="flex items-end gap-2">
+                      <Field>
+                        <PathInput
+                          aria-label={`pyIdl file ${index + 1}`}
+                          value={entry} required placeholder="C:\path\to\pyIdl\Radar_PSM.py"
+                          onChange={(e) => set('dds_idl', form.dds_idl.map((s, i) => (i === index ? e.target.value : s)))}
+                        />
+                      </Field>
+                      <IconButton
+                        icon={FolderOpen} title="Browse for a pyIdl file"
+                        onClick={() => browseForDdsFile('dds_idl', index)}
+                      />
+                      <IconButton
+                        icon={Trash2} title="Remove file" variant="danger"
+                        disabled={form.dds_idl.length === 1}
+                        onClick={() => set('dds_idl', form.dds_idl.filter((_, i) => i !== index))}
+                      />
+                    </div>
+                  ))}
+                  <div>
+                    <AddButton onClick={() => set('dds_idl', [...form.dds_idl, ''])}>Add IDL file</AddButton>
+                  </div>
+                </div>
+                {idlError && (
+                  <p className="font-mono text-body text-rose-300">{idlError}</p>
+                )}
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-meta text-slate-500">
+                    {idlLoading ? 'loading…'
+                      : idlTopics ? `${idlTopics.length} topics · ${idlCounts.publish} publish · ${idlCounts.subscribe} subscribe`
+                        : 'no topics yet'}
+                  </span>
+                  <Button
+                    className="ml-auto" disabled={!idlTopics || idlLoading}
+                    onClick={() => setTopicsOpen(true)}
+                  >
+                    Topics…
+                  </Button>
+                </div>
+                </>) : (<>
                 <div className="flex items-end gap-2">
                   <Field label="DDS Interface">
                     <PathInput
@@ -545,6 +712,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                     subscribes {chosenUnit.subscribe.join(', ') || '—'}
                   </p>
                 )}
+                </>)}
                 <div className="flex items-end gap-2">
                   <Field label="Domain ID" className="max-w-24">
                     <Input
@@ -563,12 +731,6 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                     onClick={() => browseForDdsFile('qos_file')}
                   />
                 </div>
-                <Field label="QoS profile" hint="optional — blank uses the file's default profile">
-                  <Input
-                    value={form.qos_profile} placeholder="Library::Profile"
-                    onChange={(e) => set('qos_profile', e.target.value)}
-                  />
-                </Field>
               </Section>
             )}
 
@@ -608,7 +770,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                   <div className="flex items-end gap-2">
                     <Field label={index === 0 || !showSharedStructures ? 'Name' : undefined}>
                       <Input
-                        value={peer.name} required placeholder="Insert connected unit name"
+                        aria-label="Name" value={peer.name} required placeholder="Insert connected unit name"
                         onChange={(e) => setPeer(index, 'name', e.target.value)}
                         className="!font-sans"
                       />
@@ -619,6 +781,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                     >
                       <Input
                         type="number" min={0} max={65535} value={peer.port} required placeholder="—"
+                        aria-label="Port"
                         onChange={(e) => setPeer(index, 'port', e.target.value)}
                       />
                     </Field>
@@ -627,7 +790,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                       className="max-w-24"
                     >
                       <Input
-                        value={peer.unitCode} required placeholder="0x00"
+                        aria-label="unitCode" value={peer.unitCode} required placeholder="0x00"
                         onChange={(e) => setPeer(index, 'unitCode', maskCode(e.target.value))}
                       />
                     </Field>
@@ -704,6 +867,7 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
                 </div>
               </Section>
             )}
+            </>)}
 
             {error && (
               <div className="flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
@@ -730,6 +894,14 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
 
       {/* Browser-mode fallback for Browse. Rendered inside this modal so it
           layers above it; the desktop shell never reaches here. */}
+      {topicsOpen && (
+        <DdsTopicsModal
+          topics={idlTopics}
+          value={form.use_topics}
+          onDone={(next) => { set('use_topics', next); setTopicsOpen(false); }}
+          onClose={() => setTopicsOpen(false)}
+        />
+      )}
       {picking && (
         <FilePickerModal
           mode="open"
@@ -740,6 +912,55 @@ export default function ConnectionModal({ initial, onSubmit, onClose }) {
           onClose={() => setPicking(null)}
         />
       )}
+    </div>
+  );
+}
+
+/** The Auto attributes tab: what GSim fills into every sample a DDS connection sends. */
+function AutoAttributes({ form, set }) {
+  return (
+    <Section title="Auto attributes" hint="filled into every message this connection sends, unless the message sets its own">
+      <div className="flex items-center gap-2.5">
+        <Switch
+          on={form.stamp_time} label="Set message time automatically"
+          onClick={() => set('stamp_time', !form.stamp_time)}
+        />
+        <span className="text-body text-slate-300">Set message time automatically</span>
+        <span className="font-mono text-meta text-slate-500">A_timeOfDataGeneration</span>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-meta font-medium text-slate-500">Default source ID · A_sourceID</span>
+        <div className="flex gap-3">
+          {SOURCE_ID_FIELDS.map(([key]) => (
+            <Field key={key} label={key}>
+              <Input
+                value={form.source_id[key]} inputMode="numeric" placeholder="0"
+                onChange={(e) => set('source_id', { ...form.source_id, [key]: e.target.value.replace(/[^0-9-]/g, '') })}
+              />
+            </Field>
+          ))}
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+/** The DDS Interface | IDL segmented switch. */
+function ModeSwitch({ value, onChange }) {
+  return (
+    <div className="inline-flex self-start rounded-md border border-slate-700 bg-slate-950/60 p-0.5">
+      {[['interface', 'Interface'], ['idl', 'IDL']].map(([mode, label]) => (
+        <button
+          key={mode} type="button" aria-pressed={value === mode}
+          onClick={() => onChange(mode)}
+          className={cx(
+            'rounded px-3 py-1 text-meta font-medium transition-colors',
+            value === mode ? 'bg-slate-700 text-slate-100' : 'text-slate-400 hover:text-slate-200',
+          )}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -790,6 +1011,7 @@ function StructureList({ label, entries, onChange, onBrowse }) {
                 its only meaningful part out of view; focusing reveals the real
                 value, which is what gets submitted. */}
             <PathInput
+              aria-label={`IRS structures file ${index + 1}`}
               value={entry} required placeholder="C:\path\to\messages.py"
               onChange={(e) =>
                 onChange((list) => list.map((s, i) => (i === index ? e.target.value : s)))

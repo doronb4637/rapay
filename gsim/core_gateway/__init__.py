@@ -22,7 +22,7 @@ from .behaviours import (
     MODES as BEHAVIOUR_MODES,
     TRIGGERS as BEHAVIOUR_TRIGGERS,
 )
-from .dds import dds_defaults, dds_units
+from .dds import dds_defaults, dds_units, idl_topics
 from .dds import describe_topic as _describe_topic, topic_class as _topic_class
 from .filters import ACTIONS, EQUALITY_OPERATORS, MODES, OPERATORS, FilterSet
 from .payloads import Prepared, prepare_message
@@ -32,14 +32,14 @@ from .registry import (
     resolve_route,
 )
 from .routekey import route_label
-from .runtime import GSimRuntime, get_runtime
+from .runtime import AUTO_ATTRIBUTES, GSimRuntime, get_runtime
 
 
 def entry_schema(unit_code: int, op_code: str, namespace: str) -> dict:
     """Form schema for a LOG ENTRY's message, from what the entry carries.
 
     `op_code` arrives as text (a URL path segment). A DDS entry's `namespace`
-    is its Interface and its route key is a topic name; an IRS entry's
+    is its Interface (`idl:<files>` for `dds_idl`) and its route key is a topic name; an IRS entry's
     namespace is its structures module and its key is an opcode.
     """
     try:
@@ -58,6 +58,6 @@ __all__ = [
     "IRSAmbiguousError", "IRSDataError", "IRSNotFoundError",
     "field_targets", "interface_of_module", "known_unit_codes", "list_messages",
     "message_schema", "resolve_route", "entry_schema", "route_label",
-    "dds_defaults", "dds_units",
-    "GSimRuntime", "get_runtime",
+    "dds_defaults", "dds_units", "idl_topics",
+    "AUTO_ATTRIBUTES", "GSimRuntime", "get_runtime",
 ]

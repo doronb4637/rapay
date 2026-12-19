@@ -14,10 +14,10 @@
  * the moment they land.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FolderCog, Moon, Sun, Timer, Upload } from 'lucide-react';
+import { Columns2, Download, FolderCog, Moon, Sun, SunMoon, Timer, Upload } from 'lucide-react';
 import { api, openEventStream } from './api';
 import { buildSessionExport, parseSessionImport } from './lib/sessionFile';
-import { applyTheme, initialTheme } from './lib/theme';
+import { applyTheme, initialTheme, nextTheme } from './lib/theme';
 import { clamp, readPref, writePref } from './lib/prefs';
 import FilePickerModal from './components/FilePickerModal';
 import Sidebar from './components/Sidebar';
@@ -54,6 +54,19 @@ const LOG_VIEW_LIMIT = 30;
 //: change, so a stale preference cannot strand a panel off screen.
 const RAIL = { min: 208, max: 420, initial: 256 };
 const CONSOLE = { min: 300, max: 720, initial: 432 };
+//: The width the console leaves for Compose, as far as its own minimum allows.
+const COMPOSE_WIDTH = 560;
+
+/** The chosen console width, shortened to what the window has room for. */
+const fitConsole = (chosen, railWidth) =>
+  clamp(window.innerWidth - railWidth - COMPOSE_WIDTH, CONSOLE.min, chosen);
+
+//: The theme button shows the theme a click switches to.
+const THEME_BUTTON = {
+  default: { icon: SunMoon, title: 'Switch to default mode' },
+  graphite: { icon: Moon, title: 'Switch to dark mode' },
+  light: { icon: Sun, title: 'Switch to light mode' },
+};
 
 export default function App() {
   const [connections, setConnections] = useState([]);
@@ -161,13 +174,16 @@ export default function App() {
   // about while it sat 900px empty.
   const [railWidth, setRailWidth] = useState(() =>
     clamp(readPref('rail.width', RAIL.initial), RAIL.min, RAIL.max));
-  const [consoleWidth, setConsoleWidth] = useState(() =>
+  // The width the user chose; `consoleWidth` is shorter while the window is narrow.
+  const chosenConsoleWidth = useRef(
     clamp(readPref('console.width', CONSOLE.initial), CONSOLE.min, CONSOLE.max));
+  const [consoleWidth, setConsoleWidth] = useState(() =>
+    fitConsole(chosenConsoleWidth.current, railWidth));
+  const [splitCompose, setSplitCompose] = useState(() => readPref('compose.split', true));
   const [showDeltas, setShowDeltas] = useState(() => readPref('console.deltas', false));
   // Remembered apart for unit folders, which start folded: their Unit panel is the point.
   const [linksFolded, setLinksFolded] = useState(() => readPref('links.folded', false));
   const [unitLinksFolded, setUnitLinksFolded] = useState(() => readPref('links.folded.unit', true));
-  const [sessionFile, setSessionFile] = useState(null);
 
   useEffect(() => { applyTheme(theme); }, [theme]);
 
@@ -179,8 +195,21 @@ export default function App() {
   };
   const resizeConsole = (next) => {
     const value = next === null ? CONSOLE.initial : clamp(next, CONSOLE.min, CONSOLE.max);
+    chosenConsoleWidth.current = value;
     setConsoleWidth(value);
     writePref('console.width', value);
+  };
+
+  // Only a window resize refits, so a width dragged in a narrow window holds.
+  useEffect(() => {
+    const onResize = () => setConsoleWidth(fitConsole(chosenConsoleWidth.current, railWidth));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [railWidth]);
+
+  const toggleSplitCompose = () => {
+    writePref('compose.split', !splitCompose);
+    setSplitCompose(!splitCompose);
   };
 
   const toggleDeltas = () => {
@@ -402,16 +431,11 @@ export default function App() {
   // no say in the name or the folder.
   //: Just the file name out of a full path, for the title bar. The whole path
   //: is too long to stand there and the folder never varies within a session.
-  const baseName = (path) => String(path).split(/[\\/]/).filter(Boolean).pop() ?? null;
-
   const handleSaveConfig = () =>
     guard(async () => {
       const text = JSON.stringify(buildSessionExport(connections), null, 2);
       if (canUseNativeFiles()) {
-        const path = await window.pywebview.api.save_config_file(text);
-        // The desktop bridge returns the chosen path, or nothing if the dialog
-        // was cancelled -- so a cancel must not relabel the title bar.
-        if (path) setSessionFile(baseName(path));
+        await window.pywebview.api.save_config_file(text);
       } else {
         setConfigPicker({ mode: 'save', contents: text });
       }
@@ -496,13 +520,8 @@ export default function App() {
           Event Generation
         </Button>
 
-        {/* The session file, and how many behaviours are sending right now. */}
+        {/* How many behaviours are sending right now. */}
         <div className="mx-2 flex min-w-0 flex-1 items-baseline gap-3 overflow-hidden">
-          {sessionFile && (
-            <span className="truncate font-mono text-body text-slate-400" title={sessionFile}>
-              {sessionFile}
-            </span>
-          )}
           {firingCount > 0 && (
             <span className="shrink-0 whitespace-nowrap text-meta text-slate-500">
               <span className="tnum text-emerald-400">{firingCount}</span>
@@ -538,6 +557,13 @@ export default function App() {
 
         <span className="mx-1 h-4 w-px shrink-0 bg-slate-800" />
         <IconButton
+          icon={Columns2}
+          title={splitCompose ? 'Show Compose as one column' : 'Split Compose into two columns'}
+          aria-pressed={splitCompose}
+          onClick={toggleSplitCompose}
+          className={splitCompose ? '!text-sky-400' : undefined}
+        />
+        <IconButton
           icon={Timer}
           title={showDeltas ? 'Hide time between messages' : 'Show time between messages'}
           aria-pressed={showDeltas}
@@ -546,9 +572,9 @@ export default function App() {
         />
         <IconButton
           id="theme-toggle-btn"
-          icon={theme === 'light' ? Moon : Sun}
-          title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-          onClick={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
+          icon={THEME_BUTTON[nextTheme(theme)].icon}
+          title={THEME_BUTTON[nextTheme(theme)].title}
+          onClick={() => setTheme(nextTheme)}
         />
       </header>
 
@@ -636,6 +662,7 @@ export default function App() {
             onSent={() => {}}
             draftKey={`${selectedName}:${destination}:${selection?.opCode}`}
             drafts={composeDrafts.current}
+            split={splitCompose}
             behaviour={composeBehaviour}
             onBehaviour={selected?.unit_dir ? undefined : ({ opCode, payload, messageName }) =>
               setBehaviourDraft({
@@ -869,12 +896,10 @@ export default function App() {
           onPick={async (path) => {
             if (configPicker.mode === 'save') {
               await api.saveFile(path, configPicker.contents);
-              setSessionFile(baseName(path));
               notify(`Saved to ${path}`, 'success');
             } else {
               const { contents } = await api.readFile(path);
               await importConnections(parseSessionImport(contents));
-              setSessionFile(baseName(path));
             }
           }}
           onClose={() => setConfigPicker(null)}
@@ -910,9 +935,18 @@ function toForm(connection) {
       protocol: 'dds',
       dds_interface: config.dds_interface ?? '',
       unit: config.unit ?? '',
+      dds_mode: config.dds_idl ? 'idl' : 'interface',
+      dds_idl: config.dds_idl ? [].concat(config.dds_idl) : [''],
+      use_topics: config.use_topics ?? null,
       domain_id: config.domain_id ?? '',
       qos_file: config.qos_file ?? '',
-      qos_profile: config.qos_profile ?? '',
+      // A config saved before auto attributes existed gets the defaults.
+      stamp_time: config.auto_attributes?.stamp_time ?? true,
+      source_id: {
+        A_platformId: String(config.auto_attributes?.source_id?.A_platformId ?? 0),
+        A_systemId: String(config.auto_attributes?.source_id?.A_systemId ?? 0),
+        A_moduleId: String(config.auto_attributes?.source_id?.A_moduleId ?? 0),
+      },
     };
   }
   const entries = Object.entries(config.connections ?? {});

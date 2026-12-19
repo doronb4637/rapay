@@ -5,6 +5,8 @@ async function request(path, options = {}) {
   const response = await fetch(`${BASE}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
+  }).catch(() => {
+    throw new Error("Can't reach GSim. Check that it is running, then try again.");
   });
   if (!response.ok) {
     // FastAPI returns {detail: str} for HTTPException and
@@ -53,6 +55,7 @@ export const api = {
     request(`/api/units/${id}/runs/${encodeURIComponent(useCase)}`, { method: 'POST' }),
   start: (id) => request(`/api/connections/${id}/start`, { method: 'POST' }),
   stop: (id) => request(`/api/connections/${id}/stop`, { method: 'POST' }),
+  ddsEndpoints: (id) => request(`/api/connections/${id}/dds/endpoints`),
 
   // Scoped by DESTINATION: a structures file describes one link, so the same
   // opCode can mean different layouts on two peers of one connection.
@@ -103,6 +106,8 @@ export const api = {
   // offers choices instead of asking for a unit name to be typed.
   ddsDefaults: () => request('/api/dds/defaults'),
   ddsUnits: (iface) => request(`/api/dds/units${query({ interface: iface })}`),
+  ddsTopics: (files) =>
+    request(`/api/dds/topics?${new URLSearchParams(files.map((file) => ['idl', file]))}`),
 
   // Filesystem, for the in-app picker used when no native dialog exists
   // (`--server` + browser tab). The server browses because the browser refuses

@@ -23,8 +23,8 @@ everything else follows from that:
     sample. Who really sent it is the application's to read off the sample
     (`A_sourceID`).
   * Connected peers. A peer unit is connected once DDS discovery has matched
-    every topic it shares with this unit (see `_refresh_peers`), so
-    `wait_for_connected_units` waits out discovery.
+    every topic it shares with this unit (see `_refresh_peers`).
+    `wait_for_connected_units` is not supported; use `wait_for_subscribers`.
   * Lifecycle. `participant.close()` closes every topic, writer and reader the
     participant contains. The one ordering that is ours to get right is
     stopping the read loops before it (see `_close_entities`).
@@ -33,7 +33,19 @@ Payloads are native: no (UnitCode,OpCode,DataLength) header, no IRS codec
 (the base `_encode` / `_decode` pass through), and `_do_send` takes a typed
 sample rather than bytes.
 
-Configuration -- only `unit` and `dds_interface` are required:
+IDL mode. With no Interface, a node names only the generated pyIdl file
+(`dds_idl`). Its topics are the file's `C_*` classes it picks, in config
+(`use_topics`) or in code before `start()`:
+
+    radar = manager.create("radar", {"protocol": "dds", "dds_idl": "core.DDS.pyIdl.Radar_PSM"})
+    radar.subscribe([C_Radar_Status, C_Unified_Radar_Status])
+    radar.publish(C_Radar_System_Target_Cmd)
+    radar.start()
+
+It has no peers, so no unit ever connects (use `wait_for_subscribers`), and a
+topic's one route is keyed `(None, topic name)`: `unit_name` is never given.
+
+Configuration -- only `unit` and `dds_interface` (or `dds_idl` alone) are required:
 
     {
       "protocol": "dds",
@@ -61,7 +73,7 @@ import logging
 import os
 from typing import Any, Callable, Iterable
 
-from .dds_config import DEFAULT_LICENSE_FILE, DdsUnitConfig, TopicDirection, TopicSpec
+from .dds_config import DEFAULT_LICENSE_FILE, DdsUnitConfig, TopicDirection, TopicSpec, add_topics
 
 # Before RTI is imported, so the license is found whatever the working directory.
 if DEFAULT_LICENSE_FILE.is_file():
@@ -138,17 +150,9 @@ class DdsConnection(Connection):
         #: Kept apart from `_tasks`: these must stop BEFORE the participant closes (see `_close_entities`).
         self._read_tasks: list[asyncio.Task[None]] = []
         self._counted_live = False
-
-        # Direction is per topic: the union keeps a subscribe-only unit from being
-        # handed to `CompositeUnit` as a sender.
-        self.can_send = any(spec.publishes for spec in self._dds.topics)
-        self.can_receive = any(spec.subscribes for spec in self._dds.topics)
-
-        # Per topic: the matches its writer and reader need. Publishing AND subscribing
-        # a topic adds one, because our own writer always matches our own reader.
-        self._expected_matches: dict[str, tuple[int, int]] = {
-            spec.name: (len(spec.subscribers) + spec.subscribes, len(spec.publishers) + spec.publishes)
-            for spec in self._dds.topics}
+        if self._is_idl:
+            # IDL mode has no units: every topic's one route is keyed (None, topic).
+            self._unit_codes[None] = None
         self._match_listeners = (_WriterMatchListener(self._wake_refresh_peers),
                                  _ReaderMatchListener(self._wake_refresh_peers))
 
@@ -156,13 +160,100 @@ class DdsConnection(Connection):
         self._qos_provider: dds.QosProvider = self._load_qos_provider()
 
         logger.info(
-            "DDS unit %s (unitCode %#04x) of %s: publishes %s, subscribes %s; peers %s; "
+            "DDS unit %s (unitCode %s) of %s: publishes %s, subscribes %s; peers %s; "
             "domain %d; QoS %s [%s]",
             self._dds.unit, self._dds.unit_code, self._dds.system,
             [spec.name for spec in self._dds.topics if spec.publishes],
             [spec.name for spec in self._dds.topics if spec.subscribes],
             [name for name, _code in self._dds.peers], self._dds.domain_id,
             self._dds.qos_file.name, self._dds.qos_profile or "default profile")
+
+    @property
+    def participant(self) -> dds.DomainParticipant:
+        """
+        The live `DomainParticipant` this unit joined the domain with, for DDS
+        work this class does not wrap. Everything core created hangs off it:
+
+            radar.participant.implicit_publisher.find_datawriter_by_topic_name("P_Radar_PSM::C_Radar_Status")
+            radar.participant.implicit_subscriber.find_datareader_by_topic_name(...)
+            radar.participant.publication_reader    # every remote DataWriter discovery has seen
+            radar.participant.subscription_reader   # every remote DataReader discovery has seen
+
+        The two builtin discovery readers hold everything discovered since
+        `start()`, whenever you first read them. The participant ignores
+        itself, so this unit's own writers and readers never appear in them.
+
+        The connection owns it: do not close it or the entities core created.
+        A new participant is made on every `start()`. Raises `ConnectionError`
+        before `start()` and after `close()`.
+        """
+        if self._participant is None:
+            raise ConnectionError(f"DDS unit {self._dds.unit} is not started: start() it first")
+        return self._participant
+
+    @property
+    def _is_idl(self) -> bool:
+        """Whether this unit was configured by a pyIdl file (`dds_idl`), not an Interface."""
+        return self._dds.idl_classes is not None
+
+    # Direction is per topic: the union keeps a subscribe-only unit from being
+    # handed to `CompositeUnit` as a sender.
+    @property
+    def can_send(self) -> bool:
+        return any(spec.publishes for spec in self._dds.topics)
+
+    @property
+    def can_receive(self) -> bool:
+        return any(spec.subscribes for spec in self._dds.topics)
+
+    # ------------------------------------------------------------------ #
+    # IDL mode: picking topics in code
+    # ------------------------------------------------------------------ #
+    def publish(self, topics: type | Iterable[type]) -> None:
+        """
+        Publish `topics` -- one `C_*` class of the `dds_idl` file, or several --
+        on top of whatever `use_topics` and earlier calls picked. A topic already
+        subscribed becomes BOTH.
+
+        IDL mode only, and only before `start()`: the entities are created then.
+
+            radar.publish(C_Radar_System_Target_Cmd)
+            radar.publish([C_Radar_System_Target_Cmd, C_Radar_System_MissionDef_Cmd])
+
+        Raises `RuntimeError` on an Interface-configured connection or after
+        `start()`, and `ValueError` for a class that is not a `C_*` class of the
+        `dds_idl` file.
+        """
+        self._add_topics(topics, TopicDirection.PUBLISH)
+
+    def subscribe(self, topics: type | Iterable[type]) -> None:
+        """
+        Subscribe `topics` -- one `C_*` class of the `dds_idl` file, or several --
+        on top of whatever `use_topics` and earlier calls picked. A topic already
+        published becomes BOTH. Samples are then read with `receive_message` /
+        `handle_on_receive`, as on any connection.
+
+        IDL mode only, and only before `start()`: the entities are created then.
+
+            radar.subscribe(C_Radar_Status)
+            radar.subscribe([C_Radar_Status, C_Unified_Radar_Status])
+
+        Raises `RuntimeError` on an Interface-configured connection or after
+        `start()`, and `ValueError` for a class that is not a `C_*` class of the
+        `dds_idl` file.
+        """
+        self._add_topics(topics, TopicDirection.SUBSCRIBE)
+
+    def _add_topics(self, topics: type | Iterable[type], direction: TopicDirection) -> None:
+        """Widen this unit's topics; `config.dds` keeps the configured ones."""
+        if not self._is_idl:
+            raise RuntimeError(
+                f"DDS unit {self._dds.unit}'s topics come from its DDS Interface "
+                f"{self._dds.interface!r}; publish()/subscribe() are for a 'dds_idl' config")
+        if self._started:
+            raise RuntimeError(
+                f"DDS unit {self._dds.unit} is already started: call publish()/subscribe() before start()")
+        self._dds = add_topics(self._dds, (topics,) if isinstance(topics, type) else topics, direction)
 
     # ------------------------------------------------------------------ #
     # QoS
@@ -238,8 +329,7 @@ class DdsConnection(Connection):
         spec = self._dds.topic_for(data)
         if not spec.publishes:
             raise ValueError(
-                f"{self._dds.unit} does not publish {spec.name!r} in the DDS Interface (it only "
-                f"subscribes it)")
+                f"{self._dds.unit} does not publish {spec.name!r} (it only subscribes it)")
         return spec.name
 
     def _send_unit(self, unit_name: str | None, key: MessageKey) -> UnitName | None:
@@ -270,20 +360,23 @@ class DdsConnection(Connection):
         One route per TOPIC, whichever side published the sample. Interface
         units are sides, not real senders, so every publisher of a topic shares
         the route keyed by its first-listed one, and one subscription hears them
-        all. `unit_name` is optional; a name given must publish the topic.
+        all. `unit_name` is optional; a name given must publish the topic. IDL
+        mode has no units: the route is `(None, topic)` and no name is accepted.
 
-        A route that could never deliver (a topic this unit does not subscribe,
-        or one no peer publishes) is refused here, or it would block forever.
+        A topic this unit does not subscribe is refused here, or the route would
+        block forever.
         """
         spec = self._dds.topic_for(key)
         if not spec.subscribes:
             raise ValueError(
-                f"{self._dds.unit} does not subscribe {spec.name!r} in the DDS Interface (it only "
-                f"publishes it), so nothing could ever arrive on this route")
-        if not spec.publishers:
-            raise ValueError(
-                f"no peer publishes {spec.name!r} in the DDS Interface, so nothing could ever "
-                f"arrive on this route")
+                f"{self._dds.unit} does not subscribe {spec.name!r} (it only publishes it), so "
+                f"nothing could ever arrive on this route")
+        if self._is_idl:
+            if unit_name is not None:
+                raise ValueError(
+                    f"DDS unit {self._dds.unit} has no units (it is configured by 'dds_idl'): "
+                    f"leave unit_name out, got {unit_name!r}")
+            return None, (None, spec.name)
         if unit_name is not None and unit_name not in spec.publishers:
             raise ValueError(
                 f"{unit_name!r} does not publish {spec.name!r} in the DDS Interface; its "
@@ -300,8 +393,16 @@ class DdsConnection(Connection):
     # ------------------------------------------------------------------ #
     async def _do_start(self) -> None:
         global _live_connections
+        if not self._dds.topics:
+            raise ValueError(
+                f"DDS unit {self._dds.unit} has no topics: name them in 'use_topics' or call "
+                f"publish()/subscribe() before start()")
         # Participant QoS (transports, discovery peers) can only be set at construction.
         self._participant = dds.DomainParticipant(self._dds.domain_id, self._participant_qos())
+        # Looked up at once so later lookups see all discovery since start (see `participant`).
+        self._participant.publication_reader, self._participant.subscription_reader
+        # A topic we both publish and subscribe must not hand us back our own samples.
+        self._participant.ignore_participant(self._participant.instance_handle)
         for spec in self._dds.topics:
             self._create_entities(self._participant, spec)
         _live_connections += 1
@@ -317,19 +418,21 @@ class DdsConnection(Connection):
         """Called on an RTI thread by a match listener."""
         self._loop_thread.loop.call_soon_threadsafe(self._refresh_peers)
 
-    def _topic_matched(self, name: str) -> bool:
-        """Whether `name`'s writer and reader each have every match the Interface implies."""
-        writer_needs, reader_needs = self._expected_matches[name]
-        writer, reader = self._writers.get(name), self._readers.get(name)
+    def _topic_matched(self, spec: TopicSpec) -> bool:
+        """Whether `spec`'s writer and reader each have every match the Interface implies.
+        Our own writer never matches our own reader (`ignore_participant` in `_do_start`)."""
+        writer, reader = self._writers.get(spec.name), self._readers.get(spec.name)
+        writer_needs = len(spec.subscribers)
         if writer is not None and writer.publication_matched_status.current_count < writer_needs:
             return False
+        reader_needs = len(spec.publishers)
         return reader is None or reader.subscription_matched_status.current_count >= reader_needs
 
     def _refresh_peers(self) -> None:
         """Mark each peer unit connected iff every topic it shares with us is matched."""
         if self._participant is None:
             return  # a listener call that raced close()
-        matched = {spec.name: self._topic_matched(spec.name) for spec in self._dds.topics}
+        matched = {spec.name: self._topic_matched(spec) for spec in self._dds.topics}
         for unit in self.config.unit_names:
             if all(matched[spec.name] for spec in self._dds.topics if unit in self._speakers(spec)):
                 self._mark_unit_connected(unit)
@@ -338,28 +441,40 @@ class DdsConnection(Connection):
         # A match change that flips no unit must still wake `wait_for_subscribers`.
         self._notify_state_change()
 
-    def wait_for_subscribers(self, topics: Iterable[Any], timeout: float | int | None = None) -> None:
+    def wait_for_connected_units(self, target: Any, timeout: float | int | None = None) -> bool:
+        """Not supported on DDS: raises `NotImplementedError`. Use `wait_for_subscribers`."""
+        raise NotImplementedError("wait_for_connected_units is not supported on a DDS connection; use wait_for_subscribers")
+
+    def wait_for_subscribers(self, topics: type | str | Iterable[type | str],
+                             timeout: float | int | None = None) -> None:
         """
         Block until every topic in `topics` has at least one remote subscriber
         matched to this unit's DataWriter. Raises `TimeoutError` on timeout.
 
+        `topics` is one topic or several, each named by its class, a sample of
+        it, or its name:
+
+            radar.wait_for_subscribers(C_Radar_Status, timeout=10)
+            radar.wait_for_subscribers([C_Radar_Status, C_Unified_Radar_Status], timeout=10)
+
         Raises `ValueError` for a topic this unit does not publish, `TypeError`
         for an int selector.
         """
-        needs: dict[str, int] = {}
+        if isinstance(topics, (type, str)) or not isinstance(topics, Iterable):
+            topics = (topics,)
+        names: list[str] = []
         for topic in topics:
             spec = self._dds.topic_for(topic)
             if not spec.publishes:
                 raise ValueError(
-                    f"{self._dds.unit} does not publish {spec.name!r} in the DDS Interface, so it "
+                    f"{self._dds.unit} does not publish {spec.name!r}, so it "
                     f"has no DataWriter to be subscribed")
-            # Our own reader always matches our own writer.
-            needs[spec.name] = 1 + spec.subscribes
+            names.append(spec.name)
 
         def all_subscribed() -> bool:
-            for name, count in needs.items():
+            for name in names:
                 writer = self._writers.get(name)
-                if writer is None or writer.publication_matched_status.current_count < count:
+                if writer is None or writer.publication_matched_status.current_count < 1:
                     return False
             return True
 
@@ -402,8 +517,7 @@ class DdsConnection(Connection):
             async for sample in reader.take_data_async():
                 try:
                     # The topic's one route is keyed by its first publisher (see `_resolve_route`).
-                    if spec.publishers:
-                        self._dispatch_incoming(spec.publishers[0], spec.name, sample)
+                    self._dispatch_incoming(None if self._is_idl else spec.publishers[0], spec.name, sample)
                 except Exception:
                     # One bad sample must not stop the topic.
                     logger.exception("DDS topic %s: dropping a sample that could not be routed", spec.name)

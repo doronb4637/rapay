@@ -34,10 +34,15 @@ from gsim.core_gateway import get_runtime
 #: desktop and browser modes open in the same place; `gsim/paths.py` is what
 #: makes all three correct in a checkout AND in the installed app.
 from gsim.paths import (
-    CONFIGS_DIR, DATA_ROOT, ICON, remember_structures_dir, structures_start_dir)
+    CONFIGS_DIR, DATA_ROOT, ICON, WEBVIEW_DIR, qos_start_dir, remember_qos_dir,
+    remember_structures_dir, structures_start_dir)
 
 #: Where a windowed build's stdout/stderr go -- see `_attach_streams`.
 LOG_FILE = DATA_ROOT / "logs" / "gsim.log"
+
+#: Fixed because the browser keys the saved UI preferences by origin, port
+#: included. Not `--server`'s 8765, so both can run at once.
+DESKTOP_PORT = 8766
 
 
 def _start_dir(directory: Path, create: bool = False) -> str:
@@ -79,18 +84,41 @@ class Api:
         remember_structures_dir(Path(result[0]).parent)
         return result[0]
 
-    def browse_qos_file(self, start: str | None = None) -> str | None:
-        """Native "open file" dialog for a DDS QoS XML, opening beside `start`
-        (the file currently in the field, usually core's default)."""
+    def browse_idl_files(self) -> list[str]:
+        """Native multi-select "open file" dialog for pyIdl topic files.
+
+        Opens where the structures picker does and remembers the folder the
+        same way. Returns every picked path, or an empty list on cancel.
+        """
         import webview
 
-        start_dir = Path(start).parent if start else Path.home()
         result = webview.windows[0].create_file_dialog(
             webview.FileDialog.OPEN,
-            directory=_start_dir(start_dir),
+            directory=_start_dir(structures_start_dir()),
+            allow_multiple=True,
+            file_types=("Python files (*.py)", "All files (*.*)"),
+        )
+        if not result:
+            return []
+        remember_structures_dir(Path(result[0]).parent)
+        return list(result)
+
+    def browse_qos_file(self, start: str | None = None) -> str | None:
+        """Native "open file" dialog for a DDS QoS XML. Opens where a QoS file
+        was last picked from (kept across runs), else beside `start` (the file
+        currently in the field, usually core's default)."""
+        import webview
+
+        default = Path(start).parent if start else Path.home()
+        result = webview.windows[0].create_file_dialog(
+            webview.FileDialog.OPEN,
+            directory=_start_dir(qos_start_dir(default)),
             file_types=("QoS XML files (*.xml)", "All files (*.*)"),
         )
-        return result[0] if result else None
+        if not result:
+            return None
+        remember_qos_dir(Path(result[0]).parent)
+        return result[0]
 
     def browse_unit_folder(self, start: str | None = None) -> str | None:
         """Native folder dialog for a unit folder (the one holding connection.json),
@@ -175,9 +203,13 @@ def _attach_streams() -> None:
     sys.stdout = sys.stderr = stream
 
 
-def _free_port() -> int:
+def _desktop_port() -> int:
+    """`DESKTOP_PORT`, or any free port when it is taken (a second window)."""
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
+        try:
+            sock.bind(("127.0.0.1", DESKTOP_PORT))
+        except OSError:
+            sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
 
 
@@ -197,12 +229,12 @@ def main() -> None:
     _attach_streams()
 
     parser = argparse.ArgumentParser(prog="gsim")
-    parser.add_argument("--port", type=int, default=None, help="default: an OS-assigned free port")
+    parser.add_argument("--port", type=int, default=None, help=f"default: {DESKTOP_PORT}, or 8765 with --server")
     parser.add_argument("--server", action="store_true",
                         help="run headless (API only), for external clients or development")
     args = parser.parse_args()
 
-    port = args.port or (8765 if args.server else _free_port())
+    port = args.port or (8765 if args.server else _desktop_port())
 
     if args.server:
         uvicorn.run(create_app(), host="127.0.0.1", port=port, log_level="info")
@@ -218,14 +250,15 @@ def main() -> None:
     )
     server.start()
     _wait_until_up(port)
-    # The dark theme's ground (slate-950 in styles.css): pywebview's default
+    # The default theme's ground (slate-950 in styles.css): pywebview's default
     # white shows until the page paints, a glare on every launch.
     webview.create_window("GSim — Generic Simulator", f"http://127.0.0.1:{port}",
-                          width=1440, height=900, x=100, y=50, js_api=Api(),
+                          width=1440, height=900, x=100, y=50, min_size=(1100, 700), js_api=Api(),
                           background_color="#070D19")
     # Blocks until the window closes. `icon` replaces the interpreter's default
     # Python logo in the title bar and taskbar (pywebview >= 5).
-    webview.start(icon=str(ICON) if ICON.is_file() else None)
+    webview.start(icon=str(ICON) if ICON.is_file() else None,
+                  private_mode=False, storage_path=str(WEBVIEW_DIR))
     # The daemon server thread is killed, not stopped, so its lifespan teardown
     # never runs; a still-open DDS participant would then hang interpreter exit.
     get_runtime().shutdown()

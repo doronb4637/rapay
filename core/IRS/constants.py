@@ -1,7 +1,21 @@
 # logic/constants.py
 """ Types Formats"""
 import sys as _sys
+import typing
 
+# # assigned integers
+# Int8 = SByte = typing.NewType('Int8', int)
+# Int16 = Short = typing.NewType('Int16', int)
+# Int32 = Int = typing.NewType('Int32', int)
+# Int64 = Long = typing.NewType('Int64', int)
+# # unassigned integers
+# UInt8 = Byte = typing.NewType('UInt8', int)
+# UInt16 = UShort = typing.NewType('UInt16', int)
+# UInt32 = UInt = typing.NewType('UInt32', int)
+# UInt64 = ULong = typing.NewType('UInt64', int)
+# # floats
+# Float32 = Float = Single = typing.NewType('Float32', float)
+# Float64 = Double = typing.NewType('Float64', float)
 # Endianness
 bigEndian = big_endian = '>'
 littleEndian = little_endian = '<'

@@ -65,6 +65,10 @@ LOG_LIMIT = 2000
 #: in milliseconds) while capping how long a single click can visibly stall.
 CONNECT_GRACE_SECONDS = 0.5
 
+#: The GSim-only config key of a DDS connection's auto attributes
+#: (`api.models.AutoAttributes`). Kept in the saved config, never handed to core.
+AUTO_ATTRIBUTES = "auto_attributes"
+
 #: EVERY message is published. A 1kHz route is genuinely ~1000 events a second
 #: per direction, and the console has to be able to show that a 1ms schedule is
 #: really firing at 1ms -- a sampled feed makes consecutive rows read as the
@@ -85,7 +89,7 @@ class LogEntry:
     seq: int
     direction: str          # "sent" | "received"
     connection_name: str    # which GSim connection owns this entry (the console is global)
-    unit_name: str          # OUR name when sent, the SENDER's configured name when received
+    unit_name: str          # OUR name when sent, the SENDER's configured name when received (DDS: ours)
     peer_name: str          # the other end: the destination peer when sent, the sender when received
     unit_code: int          # the sending unit's code -- ours on send, theirs on receive
     op_code: int | str      # an IRS opcode, or a DDS topic name
@@ -232,14 +236,23 @@ class ConnectionRecord:
         return getattr(self.parsed, "dds", None)
 
     @property
+    def is_idl(self) -> bool:
+        """A `dds_idl` connection: no unit code, no peers, routes keyed by None."""
+        return self.dds is not None and dds_topics.is_idl(self.dds)
+
+    @property
     def own_unit_code(self) -> int:
         if self.parsed is None:
             return self.config["unitCode"]
-        return self.parsed.unitCode
+        # The UI and the schema routes take an int; an IDL unit has no code.
+        return 0 if self.is_idl else self.parsed.unitCode
 
     def peers(self) -> dict[str, int]:
         """Configured peer name -> that peer's unit code. This mapping is what
-        lets a received message be labelled with the SENDER's defined name."""
+        lets a received message be labelled with the SENDER's defined name.
+        An IDL connection has one pseudo-peer, `dds.IDL_PEER`."""
+        if self.is_idl:
+            return {dds_topics.IDL_PEER: 0}
         if self.parsed is None:
             connections = self.config.get("connections", {})
             return {name: connected_unit["unitCode"] for name, connected_unit in connections.items()}
@@ -263,6 +276,10 @@ class ConnectionRecord:
     # Routes and the send path ask the record, never IRS or DDS directly, so
     # neither has to know which protocol a connection speaks. For IRS a route
     # key is an int opcode; for DDS it is the topic name.
+    def core_unit(self, unit_name: str | None) -> str | None:
+        """The `unit_name` core takes: None for an IDL connection's pseudo-peer."""
+        return None if self.is_idl else unit_name
+
     def parse_route(self, raw: int | str) -> int | str:
         """A route key as it arrives over HTTP (a path segment is always text)."""
         if self.dds is not None:
@@ -291,7 +308,8 @@ class ConnectionRecord:
         """The form schema for one message we send."""
         if self.dds is not None:
             spec = self._topic(op_code)
-            return dds_topics.describe_topic(spec.sample_type, self.own_unit_code, self.dds.interface)
+            return dds_topics.describe_topic(spec.sample_type, self.own_unit_code,
+                                             dds_topics.namespace(self.dds))
         return message_registry.message_schema(self.own_unit_code, op_code, self.interface_for(unit_name))
 
     def incoming_schema(self, op_code: int | str, unit_name: str) -> dict[str, Any]:
@@ -299,17 +317,22 @@ class ConnectionRecord:
         peer_code = self.peers()[unit_name]
         if self.dds is not None:
             spec = self._topic(op_code)
-            return dds_topics.describe_topic(spec.sample_type, peer_code, self.dds.interface)
+            return dds_topics.describe_topic(spec.sample_type, peer_code, dds_topics.namespace(self.dds))
         return message_registry.message_schema(peer_code, op_code, self.interface_for(unit_name))
 
     def prepare(self, unit_name: str, op_code: int | str, payload: dict[str, Any] | None) -> Prepared:
         """A form payload -> a message ready for `send_message`."""
         if self.dds is not None:
             spec = self._topic(op_code)
-            return dds_topics.prepare_sample(spec.sample_type, self.dds.interface, payload)
+            return dds_topics.prepare_sample(spec.sample_type, dds_topics.namespace(self.dds), payload)
         # Scoped by the DESTINATION: our own unit code is the same for every
         # peer, so it alone cannot say which link's layout this opcode means.
         return prepare_message(self.own_unit_code, op_code, self.interface_for(unit_name), payload)
+
+    def remote_endpoints(self) -> list[dict[str, Any]]:
+        """Each topic of this running DDS connection with its remote publisher and
+        subscriber counts. Raises `ConnectionError` when it is not running."""
+        return dds_topics.remote_endpoints(self.unit.participant, self.dds)
 
     def _topic(self, op_code: int | str) -> Any:
         spec = self.dds.topic_named(str(op_code))
@@ -389,14 +412,24 @@ class PreparedSend:
     message_name: str
     namespace: str | None
     payload: dict[str, Any]
+    stamp_time: bool = False
 
     def fire(self) -> LogEntry:
         """Send it and log it. `_log` filters only RECEIVED messages, so a sent
-        entry is never `None`."""
-        self.record.unit.send_message(self.message, self.unit_name)
+        entry is never `None`. With `stamp_time`, `A_timeOfDataGeneration` is set
+        to the current time on every fire."""
+        payload = self.payload
+        if self.stamp_time:
+            now = wall_time()
+            stamp = self.message.A_timeOfDataGeneration
+            stamp.A_seconds = int(now)
+            stamp.A_nanoseconds = int((now - int(now)) * 1e9)
+            payload = {**payload, "A_timeOfDataGeneration": {
+                "A_seconds": stamp.A_seconds, "A_nanoseconds": stamp.A_nanoseconds}}
+        self.record.unit.send_message(self.message, self.record.core_unit(self.unit_name))
         return self.runtime._log(  # type: ignore[return-value]
             self.record, "sent", self.record.name, self.record.own_unit_code,
-            self.op_code, self.message_name, self.payload, None,
+            self.op_code, self.message_name, payload, None,
             namespace=self.namespace, peer_name=self.unit_name,
         )
 
@@ -598,7 +631,9 @@ class GSimRuntime:
                                       unit=host.runtime.link.unit, host=host)
             self._attach_host(record)
         else:
-            unit = self._manager.create(manager_key, config)
+            # Core refuses keys it does not read for DDS.
+            core_config = {key: value for key, value in config.items() if key != AUTO_ATTRIBUTES}
+            unit = self._manager.create(manager_key, core_config)
             record = ConnectionRecord(name=name, config=config, unit=unit)
         with self._lock:
             self._conn_records[name] = record
@@ -881,10 +916,27 @@ class GSimRuntime:
         """
         record = self.get(connection_name)
         prepared = record.prepare(unit_name, op_code, payload)
+        message, sent_payload = prepared.message, prepared.payload
+        auto = record.config.get(AUTO_ATTRIBUTES, {})
+        # A blank (all-zero) A_sourceID takes the connection's default source id.
+        source_id = auto.get("source_id")
+        own_id = getattr(message, "A_sourceID", None)
+        if source_id and own_id is not None and not (
+                own_id.A_platformId or own_id.A_systemId or own_id.A_moduleId):
+            own_id.A_platformId = source_id["A_platformId"]
+            own_id.A_systemId = source_id["A_systemId"]
+            own_id.A_moduleId = source_id["A_moduleId"]
+            sent_payload = {**sent_payload, "A_sourceID": {
+                "A_platformId": own_id.A_platformId, "A_systemId": own_id.A_systemId,
+                "A_moduleId": own_id.A_moduleId}}
+        # A time stamp left at 0,0 means "now", filled on every fire, unless the connection turned it off.
+        stamp = getattr(message, "A_timeOfDataGeneration", None)
         return PreparedSend(
             runtime=self, record=record, unit_name=unit_name, op_code=op_code,
-            message=prepared.message, message_name=prepared.name,
-            namespace=prepared.namespace, payload=prepared.payload,
+            message=message, message_name=prepared.name,
+            namespace=prepared.namespace, payload=sent_payload,
+            stamp_time=auto.get("stamp_time", True) and stamp is not None
+            and stamp.A_seconds == 0 and stamp.A_nanoseconds == 0,
         )
 
     def send(self, connection_name: str, unit_name: str, op_code: int | str,
@@ -967,7 +1019,8 @@ class GSimRuntime:
         however many behaviours are watching, the same arrangement the receive
         callbacks already use.
         """
-        for unit_name in record.peers():
+        # An IDL connection has no units, so nothing ever connects.
+        for unit_name in ({} if record.is_idl else record.peers()):
             record.unit.handle_on_connect(
                 self._make_connect_callback(record, unit_name), unit_name=unit_name)
         self._install_receive_handlers(record)
@@ -976,9 +1029,10 @@ class GSimRuntime:
         """Release everything `_install_handlers` registered. Callbacks core
         already dropped are skipped by core's `stop_on_*`."""
         for unit_name in record.peers():
-            record.unit.stop_on_connect(unit_name)
+            if not record.is_idl:
+                record.unit.stop_on_connect(unit_name)
             for summary in record.incoming(unit_name):
-                record.unit.stop_on_receive(summary["op_code"], unit_name)
+                record.unit.stop_on_receive(summary["op_code"], record.core_unit(unit_name))
 
     def _make_connect_callback(self, record: ConnectionRecord,
                                unit_name: str) -> Callable[[str], None]:
@@ -1033,7 +1087,7 @@ class GSimRuntime:
                         record, unit_name, peer_code, op_code, summary["name"],
                         summary.get("namespace"),
                     ),
-                    unit_name=unit_name,
+                    unit_name=record.core_unit(unit_name),
                 )
             except RuntimeError:
                 # Core's "route already has an on-receive callback".
@@ -1102,11 +1156,13 @@ class GSimRuntime:
         if (direction == "received" and error is None
                 and not self.filters.admits(record.name, unit_name, op_code, payload)):
             return None
+        # DDS names no sender, so a received row names the connection that received it.
+        shown = record.name if direction == "received" and record.dds is not None else unit_name
         entry = LogEntry(
             seq=next(self._seq),
             direction=direction,
             connection_name=record.name,
-            unit_name=unit_name,
+            unit_name=shown,
             peer_name=peer_name or unit_name,
             unit_code=unit_code,
             op_code=op_code,

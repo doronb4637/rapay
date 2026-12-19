@@ -5,7 +5,7 @@ module object per file.
 ## Why this exists
 
 rtiddsgen writes the includes between its Python files as top-level imports --
-`example_topics.py` says `from example_common import *` -- because it assumes
+`Radar_PSM.py` says `from LDM_Common import *` -- because it assumes
 the folder it generated into is on `sys.path`.
 Since Gsim imports an IDL file that exists out side if the project scope.
 the bare import fails.
@@ -17,7 +17,7 @@ and not compatebale code.
 ## What it does
 
 A DDS Interface calls `register_idl_folder("..pyIdl", __package__)` before
-importing its topics. From then on a bare `import example_common` resolves, via
+importing its topics. From then on a bare `import LDM_Common` resolves, via
 a `sys.meta_path` finder
 
 The finder sits at the END of `sys.meta_path`, so it only answers a bare name
@@ -87,7 +87,7 @@ def register_idl_folder(relative: str, package: str | None) -> None:
 
         from core.DDS import DdsUnit, register_idl_folder
         register_idl_folder("..pyIdl", __package__)
-        from ..pyIdl.example_topics import Status, Track
+        from ..pyIdl.Radar_PSM import C_Radar_Status
 
     Works the same whether the Interface was imported by dotted name or loaded
     by path, since `__package__` is whatever name it was loaded under. Calling

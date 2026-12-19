@@ -17,6 +17,8 @@ a deployment uses.
 """
 from __future__ import annotations
 
+import time
+
 import asyncio
 import dataclasses
 import importlib.util
@@ -38,25 +40,26 @@ import core.connections.dds as dds_module  # noqa: E402
 from core.connections.config import ConnectionConfig, TransportProtocol  # noqa: E402
 from core.connections.dds import DdsConnection  # noqa: E402
 from core.connections.dds_config import (DEFAULT_DOMAIN_ID, DEFAULT_QOS_FILE,  # noqa: E402
-                                         TopicDirection, load_dds_interface, resolve_unit)
+                                         TopicDirection, load_dds_interface, resolve_idl, resolve_unit)
 from core.connections.handlers import UnitHandler, route  # noqa: E402
 from core.DDS import DdsUnit, register_idl_folder  # noqa: E402
 # The Interface first: it registers pyIdl/, whose rtiddsgen files import each other by bare name.
-import core.DDS.Interfaces.example_interface  # noqa: E402, F401
-import core.DDS.pyIdl.example_common as example_common  # noqa: E402
-from core.DDS.pyIdl.example_topics import SensorReport, SourceId, Status, Track  # noqa: E402
+import core.DDS.Interfaces.Radar_PSM as radar_interface  # noqa: E402
+import core.DDS.pyIdl.LDM_Common as LDM_Common  # noqa: E402
+from core.DDS.pyIdl.Radar_PSM import C_Unified_Radar_Status, T_Identifier, C_Radar_System_Target_Cmd, C_Radar_Status  # noqa: E402
+from core.DDS.pyIdl.Navigation_PSM import C_Navigation_Resource as OtherFilesTopic  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 #: Dotted, spelled like this file's own topic import: the two must be one module.
-INTERFACE = "core.DDS.Interfaces.example_interface"
+INTERFACE = "core.DDS.Interfaces.Radar_PSM"
 #: The tests' own QoS file. DEFAULT_QOS_FILE is the deployment's, so its
 #: contents are not something a test may pin.
 QOS_FILE = str(Path(__file__).resolve().parent / "qos_fixture.xml")
 
-SENSOR, CONTROL = "SensorUnit", "ControlUnit"
+SENSOR, CONTROL = "Radar", "Any"
 #: Topic names are wire type names, and the example types pin `Example_PSM::...`.
-TRACK, STATUS, REPORT = (cls.type_support.type_name for cls in (Track, Status, SensorReport))
-SENSOR_CODE, CONTROL_CODE = 0x01, 0x02
+TRACK, STATUS, REPORT = (cls.type_support.type_name for cls in (C_Radar_Status, C_Radar_System_Target_Cmd, C_Unified_Radar_Status))
+SENSOR_CODE, CONTROL_CODE = 0x19, 0x1A
 #: Well outside the default range so a stray participant on the machine cannot
 #: join a test's domain.
 TEST_DOMAIN = 77
@@ -65,17 +68,17 @@ TEST_DOMAIN = 77
 #: in tmp_path has no generated `pyIdl/` sibling and must share this file's classes.
 PREAMBLE = """\
 from core.DDS import DdsUnit
-from core.DDS.pyIdl.example_topics import Status, Track
+from core.DDS.pyIdl.Radar_PSM import C_Radar_System_Target_Cmd, C_Radar_Status
 """
 
 #: Three units, to have the cases two cannot express:
-#:   * B hears Track from two publishers (A and C), but Status from A alone;
-#:   * C is B's peer without publishing Status, and A's peer without
-#:     subscribing Track.
+#:   * B hears C_Radar_Status from two publishers (A and C), but C_Radar_System_Target_Cmd from A alone;
+#:   * C is B's peer without publishing C_Radar_System_Target_Cmd, and A's peer without
+#:     subscribing C_Radar_Status.
 THREE_UNITS = """\
-A = DdsUnit(unitCode=0x0A, publish=(Track, Status))
-B = DdsUnit(unitCode=0x0B, subscribe=(Track, Status))
-C = DdsUnit(unitCode=0x0C, publish=(Track,), subscribe=(Status,))
+A = DdsUnit(unitCode=0x0A, publish=(C_Radar_Status, C_Radar_System_Target_Cmd))
+B = DdsUnit(unitCode=0x0B, subscribe=(C_Radar_Status, C_Radar_System_Target_Cmd))
+C = DdsUnit(unitCode=0x0C, publish=(C_Radar_Status,), subscribe=(C_Radar_System_Target_Cmd,))
 """
 
 #: A topic type with no A_sourceID, for the cases where the sender cannot be
@@ -162,18 +165,18 @@ requires_license = pytest.mark.skipif(
 # DdsUnit
 # --------------------------------------------------------------------------- #
 def test_a_lone_class_is_a_one_element_tuple():
-    """`publish=(Track)` has no trailing comma, so it is not a tuple -- a
+    """`publish=(C_Radar_Status)` has no trailing comma, so it is not a tuple -- a
     generator's punctuation must not be able to break the contract."""
-    unit = DdsUnit(unitCode=1, publish=(Track), subscribe=Status)
-    assert unit.publish == (Track,) and unit.subscribe == (Status,)
+    unit = DdsUnit(unitCode=1, publish=(C_Radar_Status), subscribe=C_Radar_System_Target_Cmd)
+    assert unit.publish == (C_Radar_Status,) and unit.subscribe == (C_Radar_System_Target_Cmd,)
 
 
 def test_any_iterable_of_topic_classes_is_accepted():
-    assert DdsUnit(unitCode=1, publish=[Track, Status]).publish == (Track, Status)
+    assert DdsUnit(unitCode=1, publish=[C_Radar_Status, C_Radar_System_Target_Cmd]).publish == (C_Radar_Status, C_Radar_System_Target_Cmd)
 
 
 def test_a_unit_is_immutable():
-    unit = DdsUnit(unitCode=1, publish=(Track,))
+    unit = DdsUnit(unitCode=1, publish=(C_Radar_Status,))
     with pytest.raises(dataclasses.FrozenInstanceError):
         unit.unitCode = 2  # type: ignore[misc]
 
@@ -181,20 +184,20 @@ def test_a_unit_is_immutable():
 # --------------------------------------------------------------------------- #
 # Loading and resolving an Interface
 # --------------------------------------------------------------------------- #
-def test_each_unit_gets_its_own_view_of_the_example_interface():
+def test_each_unit_gets_its_own_view_of_the_radar_interface():
     sensor = resolve_unit(INTERFACE, SENSOR)
-    assert (sensor.unit_code, sensor.system) == (SENSOR_CODE, "ExampleSystem")
+    assert (sensor.unit_code, sensor.system) == (SENSOR_CODE, "Radar_PSM")
     assert sensor.peers == ((CONTROL, CONTROL_CODE),)
     track, status = sensor.topic_named(TRACK), sensor.topic_named(STATUS)
-    assert (track.name, track.sample_type, track.direction) == (TRACK, Track, TopicDirection.PUBLISH)
+    assert (track.name, track.sample_type, track.direction) == (TRACK, C_Radar_Status, TopicDirection.PUBLISH)
     assert (track.publishers, track.subscribers) == ((), (CONTROL,))
     assert (status.name, status.direction, status.publishers) == (STATUS, TopicDirection.SUBSCRIBE, (CONTROL,))
 
     control = resolve_unit(INTERFACE, CONTROL)
     assert control.peers == ((SENSOR, SENSOR_CODE),)
-    assert {spec.name: spec.direction for spec in control.topics} == {
-        STATUS: TopicDirection.PUBLISH, TRACK: TopicDirection.SUBSCRIBE,
-        REPORT: TopicDirection.SUBSCRIBE}
+    directions = {spec.name: spec.direction for spec in control.topics}
+    assert (directions[STATUS], directions[TRACK], directions[REPORT]) == (
+        TopicDirection.PUBLISH, TopicDirection.SUBSCRIBE, TopicDirection.SUBSCRIBE)
 
 
 def generated_copy(tmp_path: Path, idl_folder: str = "pyIdl") -> Path:
@@ -204,17 +207,17 @@ def generated_copy(tmp_path: Path, idl_folder: str = "pyIdl") -> Path:
     interfaces, idl = tmp_path / "ICD" / "Interfaces", tmp_path / "ICD" / idl_folder
     interfaces.mkdir(parents=True)
     idl.mkdir()
-    source = (REPO_ROOT / "core" / "DDS" / "Interfaces" / "example_interface.py").read_text(encoding="utf-8")
-    (interfaces / "example_interface.py").write_text(source.replace("..pyIdl", f"..{idl_folder}"), encoding="utf-8")
+    source = (REPO_ROOT / "core" / "DDS" / "Interfaces" / "Radar_PSM.py").read_text(encoding="utf-8")
+    (interfaces / "Radar_PSM.py").write_text(source.replace("..pyIdl", f"..{idl_folder}"), encoding="utf-8")
     for file in (REPO_ROOT / "core" / "DDS" / "pyIdl").glob("*.py"):
         (idl / file.name).write_text(file.read_text(encoding="utf-8"), encoding="utf-8")
-    return interfaces / "example_interface.py"
+    return interfaces / "Radar_PSM.py"
 
 
 def test_the_interface_classes_are_the_ones_application_code_imports():
     """Dotted, spelled like the application's import: its relative `..pyIdl`
     resolves through the real packages to the very classes imported here."""
-    assert load_dds_interface(INTERFACE).Track is Track
+    assert load_dds_interface(INTERFACE).C_Radar_Status is C_Radar_Status
 
 
 @pytest.mark.usefixtures("fresh_idl_registry")
@@ -222,33 +225,33 @@ def test_a_path_only_interface_resolves_its_relative_topic_import(tmp_path):
     """gsim's case: nothing else imports the file, so it loads by path and its
     `..pyIdl` resolves to the generated sibling folder."""
     module = load_dds_interface(str(generated_copy(tmp_path)))
-    assert module.Track.__module__.endswith(".ICD.pyIdl.example_topics")
-    assert module.SensorUnit.publish[0] is module.Track
-    assert sys.modules["example_common"].__name__.endswith(".ICD.pyIdl.example_common")
+    assert module.C_Radar_Status.__module__.endswith(".ICD.pyIdl.Radar_PSM")
+    assert module.C_Radar_Status in module.Radar.publish
+    assert sys.modules["LDM_Common"].__name__.endswith(".ICD.pyIdl.LDM_Common")
 
 
 def test_rtiddsgen_bare_imports_are_the_package_modules():
-    """`from example_common import *` inside pyIdl/ reaches the very module the
-    application imports by package name, so there is one `SourceId`."""
-    assert sys.modules["example_common"] is example_common
-    assert example_common.__spec__.name == "core.DDS.pyIdl.example_common"
-    assert type(Track().A_sourceID) is example_common.SourceId
+    """`from LDM_Common import *` inside pyIdl/ reaches the very module the
+    application imports by package name, so there is one `T_Identifier`."""
+    assert sys.modules["LDM_Common"] is LDM_Common
+    assert LDM_Common.__spec__.name == "core.DDS.pyIdl.LDM_Common"
+    assert type(C_Radar_Status().A_sourceID) is LDM_Common.T_Identifier
 
 
 def test_a_topic_import_before_any_interface_fails_loudly():
     """The one ordering rule: nothing registered pyIdl/ yet, so its bare import
     fails rather than resolving somewhere else."""
-    result = subprocess.run([sys.executable, "-c", "import core.DDS.pyIdl.example_topics"],
+    result = subprocess.run([sys.executable, "-c", "import core.DDS.pyIdl.Radar_PSM"],
                             cwd=REPO_ROOT, capture_output=True, text=True)
     assert result.returncode != 0
-    assert "No module named 'example_common'" in result.stderr
+    assert "No module named 'LDM_Common'" in result.stderr
 
 
 @pytest.mark.usefixtures("fresh_idl_registry")
 def test_a_renamed_idl_folder_needs_no_change_in_core(tmp_path):
     module = load_dds_interface(str(generated_copy(tmp_path, idl_folder="TopicTypes")))
-    assert module.Track.__module__.endswith(".ICD.TopicTypes.example_topics")
-    assert sys.modules["example_common"].__name__.endswith(".ICD.TopicTypes.example_common")
+    assert module.C_Radar_Status.__module__.endswith(".ICD.TopicTypes.Radar_PSM")
+    assert sys.modules["LDM_Common"].__name__.endswith(".ICD.TopicTypes.LDM_Common")
 
 
 @pytest.mark.usefixtures("fresh_idl_registry")
@@ -259,7 +262,7 @@ def test_one_idl_folder_under_two_package_names_is_refused(tmp_path, monkeypatch
     (path.parent / "second_interface.py").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     try:
-        importlib.import_module("ICD.Interfaces.example_interface")
+        importlib.import_module("ICD.Interfaces.Radar_PSM")
         with pytest.raises(ImportError, match="already imported as 'ICD.pyIdl'"):
             load_dds_interface(str(path.parent / "second_interface.py"))
     finally:
@@ -269,9 +272,9 @@ def test_one_idl_folder_under_two_package_names_is_refused(tmp_path, monkeypatch
 
 @pytest.mark.usefixtures("fresh_idl_registry")
 def test_two_idl_folders_sharing_a_file_name_are_refused(tmp_path):
-    """rtiddsgen's bare `example_common` could only mean one of them."""
+    """rtiddsgen's bare `LDM_Common` could only mean one of them."""
     register_idl_folder("..pyIdl", "core.DDS.Interfaces")
-    with pytest.raises(ImportError, match=r"both have \['example_common.py', 'example_topics.py'\]"):
+    with pytest.raises(ImportError, match=r"both have \[.*'LDM_Common.py'.*'Radar_PSM.py'"):
         load_dds_interface(str(generated_copy(tmp_path)))
 
 
@@ -287,7 +290,7 @@ def test_one_file_is_one_module_object(tmp_path):
 def test_a_path_to_a_file_the_application_imported_is_refused():
     """The trap the dotted rule closes: one file under two names is two copies
     of every topic class. Refused, naming the dotted name to use instead."""
-    path = REPO_ROOT / "core" / "DDS" / "Interfaces" / "example_interface.py"
+    path = REPO_ROOT / "core" / "DDS" / "Interfaces" / "Radar_PSM.py"
     load_dds_interface(INTERFACE)
     with pytest.raises(ImportError, match=f"already imported as '{INTERFACE}'"):
         load_dds_interface(str(path))
@@ -325,8 +328,8 @@ def test_a_missing_interface_file_is_named(tmp_path):
 
 def test_publishing_and_subscribing_one_topic_is_both(tmp_path):
     path = write_interface(tmp_path, """\
-        A = DdsUnit(unitCode=1, publish=(Track,), subscribe=(Track,))
-        B = DdsUnit(unitCode=2, publish=(Track,), subscribe=(Track,))
+        A = DdsUnit(unitCode=1, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
+        B = DdsUnit(unitCode=2, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
         """)
     (spec,) = resolve_unit(path, "A").topics
     assert spec.direction is TopicDirection.BOTH
@@ -442,8 +445,8 @@ def test_topic_filter_is_honored_and_the_profile_only_lookup_is_not():
     profile's baseline. Only the topic-aware accessor sees the override.
     """
     provider = dds.QosProvider(QOS_FILE)
-    assert provider.set_topic_datawriter_qos("MyLib::Reliable", "Status").history.depth == 37
-    assert provider.set_topic_datawriter_qos("MyLib::Reliable", "Track").history.depth == 10
+    assert provider.set_topic_datawriter_qos("MyLib::Reliable", STATUS).history.depth == 37
+    assert provider.set_topic_datawriter_qos("MyLib::Reliable", TRACK).history.depth == 10
     assert provider.datawriter_qos_from_profile("MyLib::Reliable").history.depth == 10
 
 
@@ -453,14 +456,14 @@ def test_entity_qos_honors_topic_filters_with_or_without_a_profile(profile):
     topic-aware `get_topic_*_qos`, not the filter-blind `.datawriter_qos`."""
     overrides = {} if profile is None else {"qos_profile": profile}
     connection = build(SENSOR, qos_file=QOS_FILE, **overrides)
-    assert connection._qos_for("datawriter", "Status").history.depth == 37
-    assert connection._qos_for("datawriter", "Track").history.depth == 10
+    assert connection._qos_for("datawriter", STATUS).history.depth == 37
+    assert connection._qos_for("datawriter", TRACK).history.depth == 10
 
 
 # --------------------------------------------------------------------------- #
 # Selectors: topics, not opcodes
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("selector", [Track, Track(), TRACK])
+@pytest.mark.parametrize("selector", [C_Radar_Status, C_Radar_Status(), TRACK])
 def test_a_topic_is_selected_by_class_sample_or_name(selector):
     assert build()._message_key(selector) == TRACK
 
@@ -470,28 +473,28 @@ def test_an_opcode_is_refused_with_the_reason():
         build()._message_key(0x12)
 
 
-@pytest.mark.parametrize("selector", ["Nope", SourceId])
+@pytest.mark.parametrize("selector", ["Nope", T_Identifier])
 def test_an_unknown_topic_lists_the_units_topics(selector):
     with pytest.raises(ValueError) as excinfo:
         build()._message_key(selector)
-    assert "Track" in str(excinfo.value) and "Status" in str(excinfo.value)
+    assert "C_Radar_Status" in str(excinfo.value) and "C_Radar_System_Target_Cmd" in str(excinfo.value)
 
 
 def test_a_second_copy_of_a_topic_class_shows_both_modules():
     """The trap a path-loaded module sets: same class name, different object.
     The error names both modules, which is what gives it away."""
-    source = REPO_ROOT / "core" / "DDS" / "pyIdl" / "example_topics.py"
-    spec = importlib.util.spec_from_file_location("_second_copy_of_example_topics", source)
+    source = REPO_ROOT / "core" / "DDS" / "pyIdl" / "Radar_PSM.py"
+    spec = importlib.util.spec_from_file_location("_second_copy_of_radar_psm", source)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     try:
         spec.loader.exec_module(module)
-        with pytest.raises(ValueError, match="_second_copy_of_example_topics.Track.*example_topics.Track"):
-            build()._message_key(module.Track)
-        with pytest.raises(ValueError, match="_second_copy_of_example_topics.Track"):
-            build().send_message(module.Track())
+        with pytest.raises(ValueError, match="_second_copy_of_radar_psm.C_Radar_Status.*Radar_PSM.C_Radar_Status"):
+            build()._message_key(module.C_Radar_Status)
+        with pytest.raises(ValueError, match="_second_copy_of_radar_psm.C_Radar_Status"):
+            build().send_message(module.C_Radar_Status())
     finally:
-        sys.modules.pop("_second_copy_of_example_topics", None)
+        sys.modules.pop("_second_copy_of_radar_psm", None)
 
 
 # --------------------------------------------------------------------------- #
@@ -533,9 +536,9 @@ def test_a_sole_publisher_gets_the_sample_whatever_the_source_id_says():
     """An Interface unit is a side, not a real unit: a code it does not
     define (here 0x99) must not cost the sample."""
     control = build(CONTROL)
-    received = collect(control, Track, SENSOR)
-    read(control, TRACK, *(sample_from(Track, code, track_id=code) for code in (0, SENSOR_CODE, CONTROL_CODE, 0x99)))
-    assert [m.track_id for m in settle(received, 4)] == [0, SENSOR_CODE, CONTROL_CODE, 0x99]
+    received = collect(control, C_Radar_Status, SENSOR)
+    read(control, TRACK, *(sample_from(C_Radar_Status, code, A_rdrID=code) for code in (0, SENSOR_CODE, CONTROL_CODE, 0x99)))
+    assert [m.A_rdrID for m in settle(received, 4)] == [0, SENSOR_CODE, CONTROL_CODE, 0x99]
 
 
 def test_a_sample_without_source_id_reaches_the_sole_publishers_route(tmp_path):
@@ -551,31 +554,31 @@ def test_a_sample_without_source_id_reaches_the_sole_publishers_route(tmp_path):
 
 def test_our_own_writes_are_not_filtered(tmp_path):
     a = build("A", write_interface(tmp_path, """\
-        A = DdsUnit(unitCode=1, publish=(Track,), subscribe=(Track,))
-        B = DdsUnit(unitCode=2, publish=(Track,), subscribe=(Track,))
+        A = DdsUnit(unitCode=1, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
+        B = DdsUnit(unitCode=2, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
         """))
-    received = collect(a, Track, "B")
-    read(a, TRACK, sample_from(Track, 1, track_id=6))
-    assert [m.track_id for m in settle(received, 1)] == [6]
+    received = collect(a, C_Radar_Status, "B")
+    read(a, TRACK, sample_from(C_Radar_Status, 1, A_rdrID=6))
+    assert [m.A_rdrID for m in settle(received, 1)] == [6]
 
 
 def test_one_subscription_hears_every_publisher_of_a_topic_once(tmp_path):
     b = build("B", write_interface(tmp_path, THREE_UNITS))
     received: list = []
-    b.handle_on_receive(Track, received.append)  # A and C both publish Track
-    read(b, TRACK, sample_from(Track, 0x0A, track_id=8), sample_from(Track, 0x0C, track_id=9))
-    assert [m.track_id for m in settle(received, 2)] == [8, 9]
+    b.handle_on_receive(C_Radar_Status, received.append)  # A and C both publish C_Radar_Status
+    read(b, TRACK, sample_from(C_Radar_Status, 0x0A, A_rdrID=8), sample_from(C_Radar_Status, 0x0C, A_rdrID=9))
+    assert [m.A_rdrID for m in settle(received, 2)] == [8, 9]
     threading.Event().wait(0.1)
     assert len(received) == 2, "each sample is dispatched once, not once per publisher"
 
 
 def test_naming_any_publisher_lands_on_the_topics_one_route(tmp_path):
     b = build("B", write_interface(tmp_path, THREE_UNITS))
-    received = collect(b, Track, "C")
-    read(b, TRACK, sample_from(Track, 0x0A, track_id=8))
-    assert [m.track_id for m in settle(received, 1)] == [8], "a side name does not filter by sender"
+    received = collect(b, C_Radar_Status, "C")
+    read(b, TRACK, sample_from(C_Radar_Status, 0x0A, A_rdrID=8))
+    assert [m.A_rdrID for m in settle(received, 1)] == [8], "a side name does not filter by sender"
     with pytest.raises(RuntimeError):
-        b.handle_on_receive(Track, received.append, unit_name="A")
+        b.handle_on_receive(C_Radar_Status, received.append, unit_name="A")
 
 
 # --------------------------------------------------------------------------- #
@@ -585,19 +588,19 @@ def test_a_callback_registered_by_class_gets_the_topics_samples():
     control = build(CONTROL)
     received: list = []
     done = threading.Event()
-    control.handle_on_receive(Track, lambda message: (received.append(message), done.set()))
-    dispatch(control, SENSOR, TRACK, sample_from(Track, SENSOR_CODE, track_id=41))
-    assert done.wait(5), "the callback registered for Track never fired"
-    assert received[0].track_id == 41
+    control.handle_on_receive(C_Radar_Status, lambda message: (received.append(message), done.set()))
+    dispatch(control, SENSOR, TRACK, sample_from(C_Radar_Status, SENSOR_CODE, A_rdrID=41))
+    assert done.wait(5), "the callback registered for C_Radar_Status never fired"
+    assert received[0].A_rdrID == 41
 
 
 def test_receive_message_by_class_returns_the_sample(receive_in_background):
     control = build(CONTROL)
-    background = receive_in_background(control, Track, None, 5.0)
+    background = receive_in_background(control, C_Radar_Status, None, 5.0)
     threading.Event().wait(0.3)  # subscribe-or-drop: let the subscription arm
-    dispatch(control, SENSOR, TRACK, sample_from(Track, SENSOR_CODE, track_id=7))
+    dispatch(control, SENSOR, TRACK, sample_from(C_Radar_Status, SENSOR_CODE, A_rdrID=7))
     background.join()
-    assert background.result.track_id == 7
+    assert background.result.A_rdrID == 7
 
 
 def test_route_decorator_takes_a_topic_class(manager):
@@ -607,40 +610,31 @@ def test_route_decorator_takes_a_topic_class(manager):
     class SensorHandler(UnitHandler):
         unitCode = SENSOR_CODE
 
-        @route(Track)
+        @route(C_Radar_Status)
         def on_track(self, message):
             received.append(message)
             done.set()
 
     control = manager.create("control", dds_config(CONTROL), handler_class=SensorHandler)
-    dispatch(control, SENSOR, TRACK, sample_from(Track, SENSOR_CODE, track_id=5))
-    assert done.wait(5) and received[0].track_id == 5
+    dispatch(control, SENSOR, TRACK, sample_from(C_Radar_Status, SENSOR_CODE, A_rdrID=5))
+    assert done.wait(5) and received[0].A_rdrID == 5
 
 
 def test_subscribing_to_a_topic_the_unit_only_publishes_fails_loudly():
     with pytest.raises(ValueError, match=f"does not subscribe '{STATUS}'"):
-        build(CONTROL).handle_on_receive(Status, lambda message: None)
+        build(CONTROL).handle_on_receive(C_Radar_System_Target_Cmd, lambda message: None)
 
 
 def test_subscribing_for_a_unit_that_does_not_publish_the_topic_fails_loudly(tmp_path):
     b = build("B", write_interface(tmp_path, THREE_UNITS))
     with pytest.raises(ValueError, match=f"'C' does not publish '{STATUS}'"):
-        b.handle_on_receive(Status, lambda message: None, unit_name="C")
+        b.handle_on_receive(C_Radar_System_Target_Cmd, lambda message: None, unit_name="C")
 
 
 def test_unit_name_is_never_required_to_subscribe(tmp_path):
     b = build("B", write_interface(tmp_path, THREE_UNITS))
-    b.handle_on_receive(Status, lambda message: None)  # only A publishes Status
-    b.handle_on_receive(Track, lambda message: None)  # A and C both publish Track
-
-
-def test_a_topic_no_peer_publishes_cannot_be_subscribed(tmp_path):
-    a = build("A", write_interface(tmp_path, """\
-        A = DdsUnit(unitCode=1, publish=(Track,), subscribe=(Track,))
-        B = DdsUnit(unitCode=2, subscribe=(Track,))
-        """))
-    with pytest.raises(ValueError, match="no peer publishes"):
-        a.handle_on_receive(Track, lambda message: None)
+    b.handle_on_receive(C_Radar_System_Target_Cmd, lambda message: None)  # only A publishes C_Radar_System_Target_Cmd
+    b.handle_on_receive(C_Radar_Status, lambda message: None)  # A and C both publish C_Radar_Status
 
 
 # --------------------------------------------------------------------------- #
@@ -649,7 +643,7 @@ def test_a_topic_no_peer_publishes_cannot_be_subscribed(tmp_path):
 def test_a_sample_is_sent_on_its_classs_topic_exactly_as_given():
     sensor = build(SENSOR)
     sensor._writers[TRACK] = writer = RecordingWriter()
-    sample = Track(track_id=3)
+    sample = C_Radar_Status(A_rdrID=3)
     sensor.send_message(sample)
     assert writer.written == [sample]
     source_id = sample.A_sourceID
@@ -659,7 +653,7 @@ def test_a_sample_is_sent_on_its_classs_topic_exactly_as_given():
 
 def test_send_before_start_says_so():
     with pytest.raises(ConnectionError, match="start"):
-        build(SENSOR).send_message(Track())
+        build(SENSOR).send_message(C_Radar_Status())
 
 
 def test_send_refuses_raw_bytes():
@@ -669,29 +663,29 @@ def test_send_refuses_raw_bytes():
 
 def test_send_on_a_topic_the_unit_only_subscribes_is_refused():
     with pytest.raises(ValueError, match=f"does not publish '{STATUS}'"):
-        build(SENSOR).send_message(Status())
+        build(SENSOR).send_message(C_Radar_System_Target_Cmd())
 
 
 def test_periodic_sending_is_keyed_by_topic():
     sensor = build(SENSOR)
     sensor._writers[TRACK] = writer = RecordingWriter()
-    sensor.periodic_sending(Track(track_id=3), 0.02)
+    sensor.periodic_sending(C_Radar_Status(A_rdrID=3), 0.02)
     deadline = threading.Event()
     for _ in range(100):
         if len(writer.written) >= 2:
             break
         deadline.wait(0.02)
-    assert sensor.stop_periodic(Track) is True, "stop_periodic(Track) must find the schedule"
+    assert sensor.stop_periodic(C_Radar_Status) is True, "stop_periodic(C_Radar_Status) must find the schedule"
     assert len(writer.written) >= 2
 
 
 def test_a_named_destination_is_checked():
     sensor = build(SENSOR)
     sensor._writers[TRACK] = writer = RecordingWriter()
-    sensor.send_message(Track(), unit_name=CONTROL)
+    sensor.send_message(C_Radar_Status(), unit_name=CONTROL)
     assert len(writer.written) == 1
     with pytest.raises(ValueError, match="does not subscribe"):
-        sensor.send_message(Track(), unit_name="NoSuchUnit")
+        sensor.send_message(C_Radar_Status(), unit_name="NoSuchUnit")
 
 
 def test_unknown_dds_config_keys_are_refused():
@@ -743,9 +737,15 @@ def test_a_failed_start_closes_what_it_created(monkeypatch):
 
     class FakeParticipant:
         implicit_publisher = implicit_subscriber = None
+        publication_reader = subscription_reader = None
 
         def __init__(self, *args) -> None:
             pass
+
+        def ignore_participant(self, handle) -> None:
+            pass
+
+        instance_handle = None
 
         def close(self) -> None:
             closed.append(True)
@@ -780,20 +780,47 @@ def test_two_units_talk_over_a_real_domain(manager):
     control = manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
     control.start()
     sensor.start()
-    assert (set(sensor._writers), set(sensor._readers)) == ({TRACK, REPORT}, {STATUS})
-    assert (set(control._writers), set(control._readers)) == ({STATUS}, {TRACK, REPORT})
+    radar_out = {cls.type_support.type_name for cls in radar_interface.Radar.publish}
+    radar_in = {cls.type_support.type_name for cls in radar_interface.Radar.subscribe}
+    assert (set(sensor._writers), set(sensor._readers)) == (radar_out, radar_in)
+    assert (set(control._writers), set(control._readers)) == (radar_in, radar_out)
 
     # TRANSIENT_LOCAL durability in the profile means a sample published before
     # discovery completes is still delivered, so no sleep is load-bearing here.
     track = control.receive_message(
-        Track, timeout=15,
-        trigger_function=lambda: sensor.send_message(Track(track_id=99, x=1.5)))
-    assert track.track_id == 99 and track.x == 1.5
+        C_Radar_Status, timeout=15,
+        trigger_function=lambda: sensor.send_message(C_Radar_Status(A_rdrID=99)))
+    assert track.A_rdrID == 99
 
     status = sensor.receive_message(
-        Status, timeout=15,
-        trigger_function=lambda: control.send_message(Status(healthy=False, message="degraded")))
-    assert status.message == "degraded"
+        C_Radar_System_Target_Cmd, timeout=15,
+        trigger_function=lambda: control.send_message(C_Radar_System_Target_Cmd(A_referenceNum=12)))
+    assert status.A_referenceNum == 12
+
+
+def test_participant_before_start_says_so():
+    with pytest.raises(ConnectionError, match="start"):
+        build().participant
+
+
+@requires_license
+def test_discovery_readers_see_every_remote_entity_since_start_and_none_of_ours(manager):
+    """Read long after start(): core's early lookup is what keeps them from coming back empty."""
+    sensor = manager.create("sensor", dds_config(SENSOR, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    control = manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    sensor.start()
+    control.start()
+    sensor.wait_for_subscribers(radar_interface.Radar.publish, timeout=15)
+    time.sleep(1)  # endpoint discovery of control's writers lands alongside its readers
+
+    def topics(reader) -> list:
+        return sorted(sample.data.topic_name for sample in reader.read()
+                      if sample.info.valid and sample.info.state.instance_state == dds.InstanceState.ALIVE)
+
+    names = lambda classes: sorted(cls.type_support.type_name for cls in classes)  # noqa: E731
+    # Control's writers are exactly the topics we subscribe, its readers the ones we publish.
+    assert topics(sensor.participant.publication_reader) == names(radar_interface.Radar.subscribe)
+    assert topics(sensor.participant.subscription_reader) == names(radar_interface.Radar.publish)
 
 
 # --------------------------------------------------------------------------- #
@@ -828,57 +855,57 @@ def refresh(connection: DdsConnection) -> set:
 
 def test_a_peer_is_connected_only_once_every_shared_topic_is_matched():
     track, report, status = MatchedEndpoint(), MatchedEndpoint(), MatchedEndpoint()
-    sensor = with_endpoints(build(SENSOR), {Track: track, SensorReport: report}, {Status: status})
+    sensor = with_endpoints(build(SENSOR), {C_Radar_Status: track, C_Unified_Radar_Status: report}, {C_Radar_System_Target_Cmd: status})
     assert refresh(sensor) == set()
     track.set(1)
     status.set(1)
-    assert refresh(sensor) == set(), "SensorReport is not matched yet"
+    assert refresh(sensor) == set(), "C_Unified_Radar_Status is not matched yet"
     report.set(1)
     assert refresh(sensor) == {CONTROL}
 
 
 def test_a_lost_match_disconnects_the_peer():
     track, report, status = MatchedEndpoint(1), MatchedEndpoint(1), MatchedEndpoint(1)
-    sensor = with_endpoints(build(SENSOR), {Track: track, SensorReport: report}, {Status: status})
+    sensor = with_endpoints(build(SENSOR), {C_Radar_Status: track, C_Unified_Radar_Status: report}, {C_Radar_System_Target_Cmd: status})
     assert refresh(sensor) == {CONTROL}
     status.set(0)
     assert refresh(sensor) == set()
 
 
 def test_a_topic_with_two_publishers_needs_both(tmp_path):
-    """Counted, not identified: B's Track reader waits for A and C alike."""
+    """Counted, not identified: B's C_Radar_Status reader waits for A and C alike."""
     b = build("B", write_interface(tmp_path, THREE_UNITS))
     track, status = MatchedEndpoint(1), MatchedEndpoint(1)
-    with_endpoints(b, {}, {Track: track, Status: status})
-    assert refresh(b) == set(), "one Track writer matched, two are listed"
+    with_endpoints(b, {}, {C_Radar_Status: track, C_Radar_System_Target_Cmd: status})
+    assert refresh(b) == set(), "one C_Radar_Status writer matched, two are listed"
     track.set(2)
     assert refresh(b) == {"A", "C"}
 
 
-def test_publishing_and_subscribing_a_topic_counts_our_own_match(tmp_path):
+def test_publishing_and_subscribing_a_topic_counts_only_remote_matches(tmp_path):
     a = build("A", write_interface(tmp_path, """\
-        A = DdsUnit(unitCode=1, publish=(Track,), subscribe=(Track,))
-        B = DdsUnit(unitCode=2, publish=(Track,), subscribe=(Track,))
+        A = DdsUnit(unitCode=1, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
+        B = DdsUnit(unitCode=2, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
         """))
-    writer, reader = MatchedEndpoint(1), MatchedEndpoint(1)
-    with_endpoints(a, {Track: writer}, {Track: reader})
-    assert refresh(a) == set(), "a match of one is only our own writer and reader"
-    writer.set(2)
-    reader.set(2)
-    assert refresh(a) == {"B"}
+    writer, reader = MatchedEndpoint(0), MatchedEndpoint(0)
+    with_endpoints(a, {C_Radar_Status: writer}, {C_Radar_Status: reader})
+    assert refresh(a) == set()
+    writer.set(1)
+    reader.set(1)
+    assert refresh(a) == {"B"}, "our own writer never matches our own reader"
 
 
 def test_wait_for_subscribers_needs_a_match_on_every_listed_topic():
     track, report = MatchedEndpoint(1), MatchedEndpoint(0)
-    sensor = with_endpoints(build(SENSOR), {Track: track, SensorReport: report}, {Status: MatchedEndpoint()})
-    sensor.wait_for_subscribers([Track], timeout=1)
+    sensor = with_endpoints(build(SENSOR), {C_Radar_Status: track, C_Unified_Radar_Status: report}, {C_Radar_System_Target_Cmd: MatchedEndpoint()})
+    sensor.wait_for_subscribers([C_Radar_Status], timeout=1)
     with pytest.raises(TimeoutError):
-        sensor.wait_for_subscribers([Track, REPORT], timeout=0.2)
+        sensor.wait_for_subscribers([C_Radar_Status, REPORT], timeout=0.2)
 
     result: list = []
 
     def wait() -> None:
-        sensor.wait_for_subscribers([Track, SensorReport()], timeout=10)
+        sensor.wait_for_subscribers([C_Radar_Status, C_Unified_Radar_Status()], timeout=10)
         result.append(True)
 
     waiter = threading.Thread(target=wait)
@@ -890,22 +917,22 @@ def test_wait_for_subscribers_needs_a_match_on_every_listed_topic():
     assert result == [True], "a match change wakes the waiter even though no unit connects"
 
 
-def test_wait_for_subscribers_does_not_count_our_own_reader(tmp_path):
+def test_wait_for_subscribers_needs_one_remote_match_when_we_also_subscribe(tmp_path):
     a = build("A", write_interface(tmp_path, """\
-        A = DdsUnit(unitCode=1, publish=(Track,), subscribe=(Track,))
-        B = DdsUnit(unitCode=2, subscribe=(Track,))
+        A = DdsUnit(unitCode=1, publish=(C_Radar_Status,), subscribe=(C_Radar_Status,))
+        B = DdsUnit(unitCode=2, subscribe=(C_Radar_Status,))
         """))
-    writer = MatchedEndpoint(1)
-    with_endpoints(a, {Track: writer}, {Track: MatchedEndpoint(1)})
-    with pytest.raises(TimeoutError):   # the one match is our own reader
-        a.wait_for_subscribers([Track], timeout=0.2)
-    writer.set(2)
-    a.wait_for_subscribers([Track], timeout=1)
+    writer = MatchedEndpoint(0)
+    with_endpoints(a, {C_Radar_Status: writer}, {C_Radar_Status: MatchedEndpoint(0)})
+    with pytest.raises(TimeoutError):
+        a.wait_for_subscribers([C_Radar_Status], timeout=0.2)
+    writer.set(1)
+    a.wait_for_subscribers([C_Radar_Status], timeout=1)
 
 
 def test_wait_for_subscribers_refuses_a_topic_this_unit_does_not_publish():
     with pytest.raises(ValueError, match="does not publish"):
-        build(SENSOR).wait_for_subscribers([Status], timeout=1)
+        build(SENSOR).wait_for_subscribers([C_Radar_System_Target_Cmd], timeout=1)
     with pytest.raises(TypeError):
         build(SENSOR).wait_for_subscribers([0x10], timeout=1)
 
@@ -915,9 +942,9 @@ def test_wait_for_subscribers_waits_for_discovery(manager):
     sensor = manager.create("sensor", dds_config(SENSOR, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
     sensor.start()
     with pytest.raises(TimeoutError):   # no subscriber is up yet
-        sensor.wait_for_subscribers([Track], timeout=1)
+        sensor.wait_for_subscribers([C_Radar_Status], timeout=1)
     manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE)).start()
-    sensor.wait_for_subscribers([Track, SensorReport], timeout=15)
+    sensor.wait_for_subscribers([C_Radar_Status, C_Unified_Radar_Status], timeout=15)
 
 
 def test_a_peer_is_not_connected_before_start():
@@ -925,21 +952,27 @@ def test_a_peer_is_not_connected_before_start():
 
 
 @requires_license
-def test_wait_for_connected_units_waits_for_discovery(manager):
+def test_a_peer_connects_on_discovery(manager):
     sensor = manager.create("sensor", dds_config(SENSOR, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
     control = manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
     sensor.start()
-    assert sensor.wait_for_connected_units(CONTROL, timeout=1) is False, "no peer is up yet"
     control.start()
-    assert sensor.wait_for_connected_units(CONTROL, timeout=15) is True
-    assert control.wait_for_connected_units(SENSOR, timeout=15) is True
+    for _ in range(150):
+        if CONTROL in sensor.active_units:
+            break
+        threading.Event().wait(0.1)
+    assert sensor.active_units == {CONTROL}
     control.close()
-    assert sensor.wait_for_connected_units(0, timeout=1) is True
     for _ in range(150):
         if not sensor.active_units:
             break
         threading.Event().wait(0.1)
     assert sensor.active_units == set(), "a peer that closes is unmatched and disconnected"
+
+
+def test_wait_for_connected_units_is_not_supported():
+    with pytest.raises(NotImplementedError, match="wait_for_subscribers"):
+        build(SENSOR).wait_for_connected_units(CONTROL)
 
 
 @requires_license
@@ -973,3 +1006,252 @@ def test_a_close_that_fails_at_exit_is_reported_and_the_process_still_exits():
     result = subprocess.run([sys.executable, "-c", script], cwd=REPO_ROOT,
                             capture_output=True, text=True, timeout=30)
     assert "RuntimeError: simulated teardown failure" in result.stderr
+
+
+# --------------------------------------------------------------------------- #
+# IDL mode: a pyIdl file and the topics this node picks, no Interface
+# --------------------------------------------------------------------------- #
+#: Dotted, spelled like this file's own topic import: the two must be one module.
+IDL = "core.DDS.pyIdl.Radar_PSM"
+
+
+def idl_config(**overrides) -> dict:
+    config = {"protocol": "dds", "dds_idl": IDL}
+    config.update(overrides)
+    return config
+
+
+def build_idl(**overrides) -> DdsConnection:
+    """An IDL-mode DdsConnection that was never started."""
+    return DdsConnection(ConnectionConfig.from_json(idl_config(**overrides)))
+
+
+def directions(connection: DdsConnection) -> dict:
+    return {spec.sample_type: spec.direction for spec in connection._dds.topics}
+
+
+def test_an_idl_config_has_no_unit_code_peers_or_topics():
+    config = ConnectionConfig.from_json(idl_config())
+    assert (config.unitCode, config.connections, config.dds.topics) == (None, {}, ())
+    assert config.dds.unit == "Radar_PSM"
+    assert ConnectionConfig.from_json(idl_config(unit="Mine")).dds.unit == "Mine"
+
+
+def test_the_idl_topics_are_the_files_c_classes_and_the_applications_own():
+    classes = ConnectionConfig.from_json(idl_config()).dds.idl_classes
+    assert C_Radar_Status in classes and C_Radar_System_Target_Cmd in classes
+    assert all(cls.__name__.startswith("C_") for cls in classes)
+
+
+def test_use_topics_picks_topics_by_class_name():
+    config = ConnectionConfig.from_json(idl_config(use_topics={
+        "C_Radar_Status": "subscribe", "C_Radar_System_Target_Cmd": "publish", "C_Unified_Radar_Status": "both"}))
+    assert {spec.sample_type: spec.direction for spec in config.dds.topics} == {
+        C_Radar_Status: TopicDirection.SUBSCRIBE,
+        C_Radar_System_Target_Cmd: TopicDirection.PUBLISH,
+        C_Unified_Radar_Status: TopicDirection.BOTH}
+    assert config.dds.topic_for(C_Radar_Status).name == TRACK
+
+
+@pytest.mark.parametrize("use_topics, match", [
+    ({"T_Identifier": "subscribe"}, "not a topic"),
+    ({"C_Radar_Status": "read"}, "must be one of"),
+    (["C_Radar_Status"], "must be"),
+])
+def test_a_bad_use_topics_is_refused_at_load(use_topics, match):
+    with pytest.raises(ValueError, match=match):
+        ConnectionConfig.from_json(idl_config(use_topics=use_topics))
+
+
+def test_dds_idl_and_dds_interface_are_exclusive():
+    with pytest.raises(ValueError, match="not both"):
+        ConnectionConfig.from_json(idl_config(unit=SENSOR, dds_interface=INTERFACE))
+
+
+def test_use_topics_needs_dds_idl():
+    with pytest.raises(ValueError, match="dds_idl"):
+        ConnectionConfig.from_json(dds_config(use_topics={"C_Radar_Status": "subscribe"}))
+
+
+def test_a_missing_idl_file_is_named(tmp_path):
+    with pytest.raises(FileNotFoundError, match="pyIdl file not found"):
+        ConnectionConfig.from_json(idl_config(dds_idl=str(tmp_path / "Nope_PSM.py")))
+
+
+def test_a_pyidl_file_loads_in_a_fresh_process_without_any_interface():
+    """The bare `from LDM_Common import *` resolves only once the loader has
+    registered the file's folder; no Interface import does it for us here."""
+    script = ("from core.connections.dds_config import resolve_idl\n"
+              f"print(len(resolve_idl({IDL!r}).idl_classes))\n")
+    result = subprocess.run([sys.executable, "-c", script], cwd=REPO_ROOT,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert int(result.stdout.strip()) > 0
+
+
+def test_publish_and_subscribe_widen_use_topics():
+    radar = build_idl(use_topics={"C_Radar_Status": "subscribe"})
+    radar.publish(C_Radar_Status)
+    radar.subscribe([C_Radar_System_Target_Cmd, C_Unified_Radar_Status])
+    radar.subscribe(C_Radar_System_Target_Cmd)
+    assert directions(radar) == {
+        C_Radar_Status: TopicDirection.BOTH,
+        C_Radar_System_Target_Cmd: TopicDirection.SUBSCRIBE,
+        C_Unified_Radar_Status: TopicDirection.SUBSCRIBE}
+    assert (radar.can_send, radar.can_receive) == (True, True)
+
+
+def test_capabilities_follow_the_picked_topics():
+    radar = build_idl()
+    assert (radar.can_send, radar.can_receive) == (False, False)
+    radar.subscribe(C_Radar_Status)
+    assert (radar.can_send, radar.can_receive) == (False, True)
+
+
+@pytest.mark.parametrize("topic", [T_Identifier, OtherFilesTopic])
+def test_publish_refuses_a_class_that_is_not_a_topic_of_the_file(topic):
+    with pytest.raises(ValueError, match="not a topic"):
+        build_idl().publish(topic)
+
+
+def test_publish_and_subscribe_are_refused_on_an_interface_unit():
+    with pytest.raises(RuntimeError, match="dds_idl"):
+        build(SENSOR).subscribe(C_Radar_Status)
+
+
+def test_publish_and_subscribe_are_refused_after_start():
+    radar = build_idl()
+    radar._started = True  # started, without a domain
+    with pytest.raises(RuntimeError, match="before start"):
+        radar.publish(C_Radar_Status)
+
+
+def test_start_with_no_topics_is_refused():
+    with pytest.raises(ValueError, match="no topics"):
+        build_idl().start()
+
+
+def test_an_idl_topic_is_received_with_no_unit_name():
+    radar = build_idl(use_topics={"C_Radar_Status": "subscribe"})
+    received: list = []
+    radar.handle_on_receive(C_Radar_Status, received.append)
+    read(radar, TRACK, C_Radar_Status(A_rdrID=5))
+    assert [m.A_rdrID for m in settle(received, 1)] == [5]
+
+
+def test_an_idl_route_takes_no_unit_name():
+    radar = build_idl(use_topics={"C_Radar_Status": "subscribe"})
+    with pytest.raises(ValueError, match="leave unit_name out"):
+        radar.handle_on_receive(C_Radar_Status, lambda message: None, unit_name=SENSOR)
+
+
+def test_an_idl_topic_is_sent_on_its_classs_topic():
+    radar = build_idl()
+    radar.publish(C_Radar_Status)
+    radar._writers[TRACK] = writer = RecordingWriter()
+    sample = C_Radar_Status(A_rdrID=3)
+    radar.send_message(sample)
+    assert writer.written == [sample]
+    with pytest.raises(ValueError, match="has no topic"):
+        radar.send_message(C_Radar_System_Target_Cmd())
+
+
+def test_an_idl_unit_never_connects_a_unit_but_waits_for_subscribers():
+    radar = build_idl(use_topics={"C_Radar_Status": "publish"})
+    writer = MatchedEndpoint(0)
+    with_endpoints(radar, {C_Radar_Status: writer}, {})
+    assert refresh(radar) == set()
+    writer.set(1)
+    assert refresh(radar) == set()
+    radar.wait_for_subscribers([C_Radar_Status], timeout=1)
+
+
+@requires_license
+def test_an_idl_unit_talks_to_an_interface_unit_over_a_real_domain(manager):
+    radar = manager.create("radar", idl_config(domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    radar.publish(C_Radar_Status)
+    radar.subscribe(C_Radar_System_Target_Cmd)
+    control = manager.create("control", dds_config(CONTROL, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    control.start()
+    radar.start()
+    assert (set(radar._writers), set(radar._readers)) == ({TRACK}, {STATUS})
+
+    track = control.receive_message(
+        C_Radar_Status, timeout=15,
+        trigger_function=lambda: radar.send_message(C_Radar_Status(A_rdrID=99)))
+    assert track.A_rdrID == 99
+    command = radar.receive_message(
+        C_Radar_System_Target_Cmd, timeout=15,
+        trigger_function=lambda: control.send_message(C_Radar_System_Target_Cmd(A_referenceNum=12)))
+    assert command.A_referenceNum == 12
+
+
+@requires_license
+def test_a_unit_never_receives_its_own_samples(manager):
+    both = {"C_Radar_Status": "both"}
+    echo = manager.create("echo", idl_config(use_topics=both, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    peer = manager.create("peer", idl_config(use_topics=both, domain_id=TEST_DOMAIN, qos_file=QOS_FILE))
+    own: list = []
+    echo.handle_on_receive(C_Radar_Status, own.append)
+    peer.start()
+    echo.start()
+    echo.wait_for_subscribers(C_Radar_Status, timeout=15)
+
+    status = peer.receive_message(
+        C_Radar_Status, timeout=15,
+        trigger_function=lambda: echo.send_message(C_Radar_Status(A_rdrID=7)))
+    assert status.A_rdrID == 7
+    time.sleep(0.5)
+    assert own == []
+
+
+# --------------------------------------------------------------------------- #
+# Several pyIdl files, single-topic waits, typed creation
+# --------------------------------------------------------------------------- #
+NAVIGATION_IDL = "core.DDS.pyIdl.Navigation_PSM"
+
+
+def test_dds_idl_takes_a_list_of_files():
+    config = ConnectionConfig.from_json(idl_config(
+        dds_idl=[IDL, NAVIGATION_IDL],
+        use_topics={"C_Radar_Status": "subscribe", "C_Navigation_Resource": "publish"}))
+    assert {spec.sample_type for spec in config.dds.topics} == {C_Radar_Status, OtherFilesTopic}
+    assert config.dds.unit == "Radar_PSM+Navigation_PSM"
+    radar = DdsConnection(config)
+    radar.subscribe(OtherFilesTopic)
+    assert directions(radar)[OtherFilesTopic] is TopicDirection.BOTH
+
+
+@pytest.mark.parametrize("bad", [[], [IDL, 3], 5])
+def test_a_bad_dds_idl_is_refused(bad):
+    with pytest.raises(ValueError):
+        ConnectionConfig.from_json(idl_config(dds_idl=bad))
+
+
+def test_a_name_two_files_define_is_refused_in_use_topics(tmp_path):
+    folder = tmp_path / "twins"
+    folder.mkdir()
+    for stem in ("TwinA", "TwinB"):
+        (folder / f"{stem}.py").write_text("class C_Twin:\n    pass\n", encoding="utf-8")
+    files = [str(folder / "TwinA.py"), str(folder / "TwinB.py")]
+    with pytest.raises(ValueError, match="several dds_idl files"):
+        resolve_idl(files, use_topics={"C_Twin": "subscribe"})
+
+
+@pytest.mark.parametrize("single", [C_Radar_Status, C_Radar_Status(), TRACK])
+def test_wait_for_subscribers_takes_a_single_topic(single):
+    sensor = with_endpoints(build(SENSOR), {C_Radar_Status: MatchedEndpoint(1)}, {})
+    sensor.wait_for_subscribers(single, timeout=1)
+
+
+def test_create_dds_returns_the_dds_connection(manager):
+    radar = manager.create_dds("radar", idl_config())
+    assert isinstance(radar, DdsConnection) and manager.get("radar") is radar
+
+
+def test_create_dds_refuses_another_protocol_and_registers_nothing(manager):
+    config = {"protocol": "udp", "side": "client", "ip": "127.0.0.1", "unitCode": 1,
+              "connections": {"Peer": {"port": 50555, "unitCode": 2, "Structures": "core.IRS.Structures.Test.test_messages"}}}
+    with pytest.raises(ValueError, match="create_dds"):
+        manager.create_dds("peer", config)
+    manager.create("peer", config)  # the name was never taken

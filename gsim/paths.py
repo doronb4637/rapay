@@ -88,6 +88,10 @@ else:
 #: browsed from, then a sensible default.
 _UI_STATE_FILE = _user_data_root() / "ui-state.json"
 
+#: The desktop window's browser profile, which holds the UI preferences
+#: (`web/src/lib/prefs.js`, `theme.js`). Per-user in a checkout too.
+WEBVIEW_DIR = _user_data_root() / "webview"
+
 #: Where the structures picker opens when nothing has been browsed yet. A
 #: checkout keeps pointing at the repo's own `Structures` folder -- that is the
 #: convenience it was always for -- while the installed app, which now ships no
@@ -104,34 +108,46 @@ def _read_ui_state() -> dict:
         return {}          # absent, unreadable, or corrupt: fall back to defaults
 
 
-def structures_start_dir() -> Path:
-    """Where a structures file dialog should open.
-
-    Purely a convenience, so nothing here is allowed to fail the caller: a
-    remembered directory that has since been deleted or moved falls through to
-    the default the same way a missing state file does.
-    """
-    remembered = _read_ui_state().get("structures_dir")
-    if remembered:
-        candidate = Path(remembered)
-        if candidate.is_dir():
-            return candidate
-    return DEFAULT_STRUCTURES_DIR
+def _remembered_dir(key: str, default: Path | None) -> Path | None:
+    """The directory last recorded under `key`, or `default` if there is none
+    or it has since been deleted or moved. Never fails the caller."""
+    remembered = _read_ui_state().get(key)
+    if remembered and Path(remembered).is_dir():
+        return Path(remembered)
+    return default
 
 
-def remember_structures_dir(directory: Path | str) -> None:
-    """Record where the user last browsed for a structures file.
-
-    Best-effort by design -- a read-only profile must cost a failed pick
-    nothing, so every error here is swallowed.
-    """
+def _remember_dir(key: str, directory: Path | str) -> None:
+    """Record `directory` under `key`. Best-effort: a read-only profile must
+    cost a failed pick nothing, so every error here is swallowed."""
     try:
         state = _read_ui_state()
-        state["structures_dir"] = str(directory)
+        state[key] = str(directory)
         _UI_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
         _UI_STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
     except OSError:
         pass
+
+
+def structures_start_dir() -> Path:
+    """Where a structures / Interface / pyIdl file dialog should open."""
+    return _remembered_dir("structures_dir", DEFAULT_STRUCTURES_DIR)
+
+
+def remember_structures_dir(directory: Path | str) -> None:
+    """Record where the user last browsed for a structures file."""
+    _remember_dir("structures_dir", directory)
+
+
+def qos_start_dir(default: Path | None = None) -> Path | None:
+    """Where a DDS QoS XML dialog should open: the last folder one was picked
+    from, else `default`."""
+    return _remembered_dir("qos_dir", default)
+
+
+def remember_qos_dir(directory: Path | str) -> None:
+    """Record where the user last browsed for a DDS QoS XML."""
+    _remember_dir("qos_dir", directory)
 
 
 def _seed(source: Path, target: Path) -> None:

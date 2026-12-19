@@ -1,9 +1,9 @@
 /**
- * Theme selection: dark (the default) or light.
+ * Theme selection: default (navy), graphite (dark mode) or light.
  *
  * The switch itself is one attribute on <html>; every colour follows from the
- * `:root[data-theme='light']` block in styles.css, which redefines Tailwind's
- * `--color-*` variables. No component reads this.
+ * matching `:root` block in styles.css, which redefines Tailwind's `--color-*`
+ * variables. No component reads this.
  *
  * Applied to `document.documentElement` rather than held only in React state
  * so `<body>`'s own background follows -- body sits outside the React tree, and
@@ -13,28 +13,30 @@
 
 const STORAGE_KEY = 'gsim.theme';
 
-export const THEMES = ['dark', 'light'];
+// The order the title bar button cycles through. Dark mode is stored as
+// 'graphite' because older versions saved 'dark' for what is now the default.
+export const THEMES = ['default', 'graphite', 'light'];
 
-/** Stored choice, else the OS preference, else dark. */
+/** Stored choice, else the default. */
 export function initialTheme() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (THEMES.includes(saved)) return saved;
   } catch {
-    /* storage blocked (private mode); fall through to the OS preference */
+    /* storage blocked (private mode); use the default */
   }
-  const prefersLight =
-    typeof window !== 'undefined' &&
-    window.matchMedia?.('(prefers-color-scheme: light)').matches;
-  return prefersLight ? 'light' : 'dark';
+  return 'default';
+}
+
+export function nextTheme(theme) {
+  return THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
 }
 
 export function applyTheme(theme) {
   const root = document.documentElement;
-  // Dark is the base stylesheet, so it is the ABSENCE of the attribute rather
-  // than a value -- that way the default costs no overrides at all.
-  if (theme === 'light') root.setAttribute('data-theme', 'light');
-  else root.removeAttribute('data-theme');
+  // The default is the ABSENCE of the attribute, so first paint needs no script.
+  if (theme === 'default') root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', theme);
   // Lets the browser paint native widgets (scrollbars, form controls, the
   // canvas behind the page) to match instead of assuming dark.
   root.style.colorScheme = theme === 'light' ? 'light' : 'dark';

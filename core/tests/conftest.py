@@ -27,28 +27,48 @@ from core.DDS import _idl_alias
 # --------------------------------------------------------------------------- #
 # Ports
 # --------------------------------------------------------------------------- #
+def _udp_can_bind(port: int) -> bool:
+    """Whether UDP can bind `port` on 127.0.0.1. Windows reserves UDP port blocks
+    (WinNAT/Hyper-V) that TCP does not see, so a free TCP port can still refuse UDP."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+        return True
+
+
 @pytest.fixture
 def free_port() -> int:
-    """One OS-assigned free TCP/UDP port on 127.0.0.1, released before return
-    so a connection under test can bind it. Small TOCTOU race in principle
-    (something else could grab it between release and bind); acceptable for
-    a local test suite, same trade-off `pytest`'s own `unused_tcp_port`
+    """One OS-assigned port on 127.0.0.1 that both TCP and UDP can bind, released
+    before return so a connection under test can bind it. Small TOCTOU race in
+    principle (something else could grab it between release and bind); acceptable
+    for a local test suite, same trade-off `pytest`'s own `unused_tcp_port`
     recipe makes."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+            if _udp_can_bind(port):
+                return port
 
 
 @pytest.fixture
 def free_ports() -> Callable[[int], list[int]]:
-    """Factory for N free ports at once, each from its own transient socket
-    so the OS doesn't hand back the same ephemeral port twice in a row."""
+    """Factory for N free ports at once (each bindable by TCP and UDP), all held
+    open together so the OS doesn't hand back the same ephemeral port twice."""
     def _make(count: int) -> list[int]:
-        socks = [socket.socket(socket.AF_INET, socket.SOCK_STREAM) for _ in range(count)]
+        socks: list[socket.socket] = []
+        ports: list[int] = []
         try:
-            for sock in socks:
+            while len(ports) < count:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                socks.append(sock)
                 sock.bind(("127.0.0.1", 0))
-            return [sock.getsockname()[1] for sock in socks]
+                port = sock.getsockname()[1]
+                if _udp_can_bind(port):
+                    ports.append(port)
+            return ports
         finally:
             for sock in socks:
                 sock.close()

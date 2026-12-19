@@ -25,7 +25,7 @@
       </datareader_qos>
 
       <!-- Per-topic override: same profile, deeper history for one topic. -->
-      <datawriter_qos topic_filter="Status">
+      <datawriter_qos topic_filter="P_Radar_PSM::C_Radar_System_Target_Cmd">
         <reliability><kind>RELIABLE_RELIABILITY_QOS</kind></reliability>
         <history><kind>KEEP_LAST_HISTORY_QOS</kind><depth>37</depth></history>
         <durability><kind>TRANSIENT_LOCAL_DURABILITY_QOS</kind></durability>

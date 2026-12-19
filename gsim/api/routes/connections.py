@@ -105,6 +105,19 @@ def get_connection(connection_name: str) -> dict[str, Any]:
     return _record(connection_name).as_dict()
 
 
+@router.get("/{connection_name}/dds/endpoints")
+def dds_endpoints(connection_name: str) -> list[dict[str, Any]]:
+    """Each topic of a running DDS connection with its remote publisher and
+    subscriber counts, as DDS discovery sees them now (this unit excluded)."""
+    record = _record(connection_name)
+    if record.dds is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=f"{connection_name!r} is not a DDS connection")
+    try:
+        return record.remote_endpoints()
+    except ConnectionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
 @router.put("/{connection_name}")
 def update_connection(connection_name: str, request: ConnectionUpdate) -> dict[str, Any]:
     """'Edit'. Rebuilds rather than mutates: `ConnectionConfig` is

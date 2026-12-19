@@ -17,6 +17,7 @@ IRS's `fill()` does for a framed message.
 """
 from __future__ import annotations
 
+import functools
 import json
 from typing import Any
 
@@ -28,14 +29,46 @@ from core.connections.dds_config import (
     DdsUnitConfig,
     TopicSpec,
     load_dds_interface,
+    resolve_idl,
 )
 
 from .payloads import Prepared
+from .routekey import topic_label
 
 
 def dds_defaults() -> dict[str, Any]:
     """What core uses when a DDS config leaves these out."""
     return {"domain_id": DEFAULT_DOMAIN_ID, "qos_file": str(DEFAULT_QOS_FILE)}
+
+
+#: How a log entry's `namespace` marks a `dds_idl` connection, whose
+#: `DdsUnitConfig.interface` is its pyIdl files joined by ", ".
+IDL_NAMESPACE_PREFIX = "idl:"
+#: The one pseudo-peer an IDL connection shows: it has no units, so core keys
+#: every route `(None, topic)`. `ConnectionRecord.core_unit` maps it back.
+IDL_PEER = "any"
+
+
+def is_idl(dds: DdsUnitConfig) -> bool:
+    """Whether `dds` came from `dds_idl` rather than an Interface."""
+    return dds.idl_classes is not None
+
+
+def namespace(dds: DdsUnitConfig) -> str:
+    """What a log entry carries so `topic_class` can find the topic again."""
+    return IDL_NAMESPACE_PREFIX + dds.interface if is_idl(dds) else dds.interface
+
+
+def idl_topics(files: list[str]) -> dict[str, Any]:
+    """Every `C_*` topic the pyIdl `files` define, for the Topics window, each
+    with the short name of the file that defines it."""
+    dds = resolve_idl(files)
+    return {
+        "system": dds.system,
+        "topics": [{"name": cls.__name__, "type_name": cls.type_support.type_name,
+                    "file": cls.__module__.rpartition(".")[2]}
+                   for cls in dds.idl_classes],
+    }
 
 
 def _interface_units(interface: str) -> dict[str, Any]:
@@ -67,6 +100,12 @@ def dds_units(interface: str) -> dict[str, Any]:
 def topic_class(interface: str, topic: str) -> type:
     """The class carrying `topic` in an Interface -- the lookup a log entry's
     schema needs, since it carries only the interface and the topic name."""
+    if interface.startswith(IDL_NAMESPACE_PREFIX):
+        files = interface[len(IDL_NAMESPACE_PREFIX):].split(", ")
+        for cls in resolve_idl(files).idl_classes:
+            if cls.type_support.type_name == topic:
+                return cls
+        raise KeyError(f"dds_idl {files} has no topic {topic!r}")
     for unit in _interface_units(interface).values():
         for cls in (*unit.publish, *unit.subscribe):
             if cls.type_support.type_name == topic:
@@ -79,20 +118,44 @@ def _summary(spec: TopicSpec, unit_code: int, interface: str) -> dict[str, Any]:
     return {
         "unit_code": unit_code,
         "op_code": spec.name,
-        "op_code_hex": spec.name,
-        "name": spec.name,
-        "field_count": len(spec.sample_type.type_support.dynamic_type.members()),
+        "op_code_hex": topic_label(spec.name),
+        "name": topic_label(spec.name),
+        "field_count": len(_members(spec.sample_type.type_support.dynamic_type)),
         "namespace": interface,
     }
 
 
+def remote_endpoints(participant: Any, dds: DdsUnitConfig) -> list[dict[str, Any]]:
+    """Every topic of a started DDS unit with how many remote writers (`publishers`)
+    and readers (`subscribers`) its participant's discovery readers see on it.
+    Core ignores our own participant, so our entities are never counted."""
+    import rti.connextdds as rti_dds
+
+    def alive_by_topic(reader: Any) -> dict[str, set[Any]]:
+        by_topic: dict[str, set[Any]] = {spec.name: set() for spec in dds.topics}
+        for sample in reader.read():
+            info = sample.info
+            if info.valid and info.state.instance_state == rti_dds.InstanceState.ALIVE and sample.data.topic_name in by_topic:
+                # Instance handles, not samples: one endpoint can announce itself more than once.
+                by_topic[sample.data.topic_name].add(info.instance_handle)
+        return by_topic
+
+    writers = alive_by_topic(participant.publication_reader)
+    readers = alive_by_topic(participant.subscription_reader)
+    return [
+        {"op_code": spec.name, "name": topic_label(spec.name),
+         "publishers": len(writers[spec.name]), "subscribers": len(readers[spec.name])}
+        for spec in dds.topics
+    ]
+
+
 def outgoing(dds: DdsUnitConfig, unit_name: str | None) -> list[dict[str, Any]]:
     """Topics this unit publishes that `unit_name` subscribes (all published
-    topics when `unit_name` is None)."""
+    topics when `unit_name` is None, or for an IDL connection's one pseudo-peer)."""
     return [
-        _summary(spec, dds.unit_code, dds.interface)
+        _summary(spec, dds.unit_code or 0, namespace(dds))
         for spec in dds.topics
-        if spec.publishes and (unit_name is None or unit_name in spec.subscribers)
+        if spec.publishes and (unit_name is None or is_idl(dds) or unit_name in spec.subscribers)
     ]
 
 
@@ -103,12 +166,13 @@ def incoming(dds: DdsUnitConfig, unit_name: str, unit_code: int) -> list[dict[st
     Core has one receive route per topic, whichever side published (Interface
     units are sides, not real senders), and keys it by that first publisher. So
     each topic appears once across all peers, and the receive handlers, filters
-    and behaviours built from this list get exactly one route per topic.
+    and behaviours built from this list get exactly one route per topic. An IDL
+    connection lists every subscribed topic under its one pseudo-peer.
     """
     return [
-        _summary(spec, unit_code, dds.interface)
+        _summary(spec, unit_code, namespace(dds))
         for spec in dds.topics
-        if spec.subscribes and spec.publishers[:1] == (unit_name,)
+        if spec.subscribes and (is_idl(dds) or spec.publishers[:1] == (unit_name,))
     ]
 
 
@@ -146,6 +210,13 @@ def _primitive_meta(kind: Any) -> dict[str, Any] | None:
     return None
 
 
+def _members(dyn: Any) -> list[Any]:
+    """A struct's members, inherited ones first: Connext's `members()` lists
+    only the struct's own, so a derived topic would lose its base fields."""
+    inherited = _members(dyn.parent) if dyn.has_parent else []
+    return inherited + list(dyn.members())
+
+
 def _describe_type(name: str, dyn: Any) -> dict[str, Any]:
     import rti.connextdds as rti_dds
 
@@ -155,7 +226,7 @@ def _describe_type(name: str, dyn: Any) -> dict[str, Any]:
         return _describe_type(name, dyn.related_type)
     if kind == tk.STRUCTURE_TYPE:
         return {"name": name, "kind": "struct", "struct": dyn.name,
-                "fields": [_describe_type(m.name, m.type) for m in dyn.members()]}
+                "fields": [_describe_type(m.name, m.type) for m in _members(dyn)]}
     if kind == tk.ENUMERATION_TYPE:
         return {"name": name, "kind": "enum", "enum": dyn.name,
                 "options": [{"name": m.name, "value": m.ordinal} for m in dyn.members()],
@@ -168,6 +239,13 @@ def _describe_type(name: str, dyn: Any) -> dict[str, Any]:
             node["max_length"] = dyn.bounds
         return node
     # `==`, never `in`: `TypeKind` membership tests come back False.
+    if kind == tk.SEQUENCE_TYPE and dyn.content_type.kind == tk.CHAR_8_TYPE:
+        # Text spelled as `sequence<char, N>` (T_ShortString): a text box, but
+        # Connext's JSON wants it as a list of one-character strings.
+        node = {"name": name, "kind": "string", "dtype": "String", "chars": True}
+        if dyn.bounds != dyn.UNBOUNDED:
+            node["max_length"] = dyn.bounds
+        return node
     if kind == tk.ARRAY_TYPE or kind == tk.SEQUENCE_TYPE:
         item = _describe_type("item", dyn.content_type)
         node = {"name": name, "kind": "array", "item": item,
@@ -201,13 +279,13 @@ def describe_topic(cls: type, unit_code: int, interface: str) -> dict[str, Any]:
     return {
         "unit_code": unit_code,
         "op_code": cls.type_support.type_name,
-        "name": cls.type_support.type_name,
+        "name": topic_label(cls.type_support.type_name),
         "doc": doc or None,
         "namespace": interface,
         # The UI's byte view mirrors the IRS layout; a CDR layout (alignment,
         # encapsulation header, length-prefixed strings) is a different thing.
         "byte_view": False,
-        "fields": [_describe_type(m.name, m.type) for m in dyn.members()],
+        "fields": [_describe_type(m.name, m.type) for m in _members(dyn)],
     }
 
 
@@ -248,7 +326,7 @@ def _prepare(node: dict[str, Any], value: Any, path: str) -> Any:
         text = str(value)
         if "max_length" in node and len(text) > node["max_length"]:
             raise ValueError(f"{path}: {len(text)} characters exceed the bound {node['max_length']}")
-        return text
+        return list(text) if node.get("chars") else text
     return value
 
 
@@ -261,7 +339,7 @@ def _filler(node: dict[str, Any]) -> Any:
     if kind == "array":
         return [_filler(node["item"])] * node["size"] if node["length"] == "fixed" else []
     if kind == "string":
-        return ""
+        return [] if node.get("chars") else ""
     if kind == "bool":
         return False
     if kind == "enum":
@@ -269,9 +347,31 @@ def _filler(node: dict[str, Any]) -> Any:
     return 0
 
 
+@functools.cache
+def _sample_fields(cls: type) -> dict[str, Any]:
+    """`cls`'s schema as one struct node, built once per topic class."""
+    return {"kind": "struct", "fields": describe_topic(cls, 0, "")["fields"]}
+
+
+def _join_chars(node: dict[str, Any], value: Any) -> Any:
+    """Connext's JSON value with every `chars` string joined back into text."""
+    kind = node["kind"]
+    if kind == "string" and node.get("chars") and isinstance(value, list):
+        return "".join(value)
+    if kind == "struct" and isinstance(value, dict):
+        children = {child["name"]: child for child in node["fields"]}
+        return {key: _join_chars(children[key], item) if key in children else item
+                for key, item in value.items()}
+    if kind == "array" and isinstance(value, list):
+        return [_join_chars(node["item"], item) for item in value]
+    return value
+
+
 def sample_to_dict(sample: Any) -> dict[str, Any]:
-    """A sample in `to_dict()` shape: nested dicts, enums as member names."""
-    return json.loads(type(sample).type_support.to_json(sample))
+    """A sample in `to_dict()` shape: nested dicts, enums as member names,
+    `sequence<char>` text as a plain string."""
+    cls = type(sample)
+    return _join_chars(_sample_fields(cls), json.loads(cls.type_support.to_json(sample)))
 
 
 def prepare_sample(cls: type, interface: str, raw: dict[str, Any] | None) -> Prepared:

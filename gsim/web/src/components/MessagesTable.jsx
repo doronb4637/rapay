@@ -9,7 +9,7 @@
  * merged list would offer rows that fail on send.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Inbox, Repeat, Search, Send } from 'lucide-react';
+import { Inbox, Repeat, Search } from 'lucide-react';
 import { api } from '../api';
 import { Badge, EmptyState, Input, Panel, PanelHeader, Select, cx } from './ui';
 import { hexTitle } from '../lib/format';
@@ -123,7 +123,7 @@ export default function MessagesTable({
                     type="button"
                     onClick={() => onCompose(message.op_code)}
                     className={cx(
-                      'group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left',
+                      'group flex w-full items-center gap-2 rounded-md px-2 py-1 text-left',
                       'transition-colors duration-100',
                       'focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500/70',
                       isActive
@@ -139,9 +139,6 @@ export default function MessagesTable({
                         )}
                       >
                         {message.name}
-                      </div>
-                      <div className="text-meta text-slate-500">
-                        {message.field_count} field{message.field_count === 1 ? '' : 's'}
                       </div>
                     </div>
                     {/* A schedule attached to this exact route. Shown here as
@@ -182,15 +179,6 @@ export default function MessagesTable({
                       <Badge tone={isActive ? 'sky' : 'slate'}>
                         <span title={hexTitle(message.op_code, 'opCode')}>{message.op_code_hex}</span>
                       </Badge>
-                    )}
-                    {typeof message.op_code === 'string' && (
-                      <Send
-                        size={12}
-                        className={cx(
-                          'shrink-0 text-sky-400 transition-opacity',
-                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-                        )}
-                      />
                     )}
                   </button>
                 </li>

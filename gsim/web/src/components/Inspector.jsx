@@ -30,49 +30,46 @@ import { readPref, writePref } from '../lib/prefs';
 import { api } from '../api';
 
 /**
- * Message header block -- top-left of the panel in both modes.
+ * The panel's header in both modes: what the message is, and its wire facts.
  *
- * Puts the routing facts (who it goes to / came from) next to the wire facts
- * (unitCode, opCode, length) in one place, so the thing that identifies a
- * message on the wire is visible while you build or read it.
- *
- * Codes show as HEX only. They used to print both bases at once
- * (`0x1003 · 4099`), permanently, in the densest strip on the panel -- but the
- * IRS documents and every log row in the app speak hex, and the decimal is for
- * a lookup that happens rarely. It is one hover away instead.
- *
- * `length` is the payload size only -- the framing header core prepends is
- * separate and not something the user controls, which is also why the ruler
- * below does not draw it.
+ * Fixed above the scrolling fields, so the name and the other unit stay in view
+ * however long the form is. Codes show as hex; the decimal is in the tooltip.
+ * `length` is the payload only, without core's framing header.
  */
-function HeaderBlock({ title, peer, doc, unitCode, opCode, length, aside, children }) {
+function MessageHeader({ name, peer, received, unitCode, opCode, length, connection, children }) {
+  // A DDS route key is a topic name: no unit code, and its CDR size is Connext's business.
+  const isDds = typeof opCode === 'string';
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h3 className="text-title font-semibold text-slate-100">{title}</h3>
-            {peer}
-          </div>
-          {doc && <p className="mt-0.5 text-body leading-snug text-slate-500">{doc}</p>}
+    <header className="flex shrink-0 items-start gap-2 border-b border-slate-800 px-3 py-2">
+      <FileJson size={14} className="mt-[3px] shrink-0 text-slate-400" />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h2 className="min-w-0 break-words text-title font-semibold text-slate-100">
+            {isDds ? opCode : name}
+          </h2>
+          {peer && (
+            <span title={received ? 'Source' : 'Destination'} className="text-body font-medium text-slate-300">
+              <span aria-hidden="true" className="text-slate-500">{received ? '←' : '→'} </span>
+              <span className="sr-only">{received ? 'from ' : 'to '}</span>
+              {peer}
+            </span>
+          )}
         </div>
-        {aside && <div className="flex shrink-0 items-baseline gap-3">{aside}</div>}
-      </div>
-
-      {/* A DDS route key is a topic name, already the title; a DDS unit has no
-          unit code and its CDR size is Connext's business -- nothing to show. */}
-      {typeof opCode !== 'string' && (
-        <dl className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-800 pt-2.5">
-          <HeaderStat label="unitCode" value={hex(unitCode, 2)} title={hexTitle(unitCode, 'unitCode')} />
-          <HeaderStat label="opCode" value={hex(opCode)} title={hexTitle(opCode, 'opCode')} />
-          {length !== null && (
+        <dl className="flex flex-wrap items-baseline gap-x-4">
+          {!isDds && (
+            <>
+              <HeaderStat label="opCode" value={hex(opCode)} title={hexTitle(opCode, 'opCode')} />
+              <HeaderStat label="unitCode" value={hex(unitCode, 2)} title={hexTitle(unitCode, 'unitCode')} />
+            </>
+          )}
+          {!isDds && length !== null && (
             <HeaderStat label="Length" value={`${length} B`} title="Payload size, excluding core's framing header" />
           )}
+          {connection && <HeaderStat label="Connection" value={connection} />}
         </dl>
-      )}
-
-      {children && <div className="mt-2.5 border-t border-slate-800 pt-2.5">{children}</div>}
-    </div>
+      </div>
+      {children && <div className="flex shrink-0 items-center gap-3">{children}</div>}
+    </header>
   );
 }
 
@@ -81,20 +78,6 @@ function HeaderStat({ label, value, title }) {
     <div className="flex items-baseline gap-1.5" title={title}>
       <dt className="text-meta font-medium text-slate-500">{label}</dt>
       <dd className="tnum font-mono text-body text-slate-200">{value}</dd>
-    </div>
-  );
-}
-
-/** A labelled fact in the header block's second row. */
-function HeaderFact({ label, value, title, className }) {
-  return (
-    <div className="flex min-w-0 items-baseline gap-1.5">
-      <span className="shrink-0 text-meta font-medium text-slate-500">
-        {label}
-      </span>
-      <span className={cx('truncate font-mono text-body text-slate-200', className)} title={title}>
-        {value}
-      </span>
     </div>
   );
 }
@@ -108,6 +91,10 @@ function HeaderFact({ label, value, title, className }) {
  */
 function ByteScope({ schema, payload, children }) {
   const [activePath, setActivePath] = useState(null);
+  // A field pointed at or focused in the form: the ruler scrolls to its bytes.
+  const [shown, setShown] = useState(null);
+  // A byte clicked in the ruler: the form scrolls to its field.
+  const [picked, setPicked] = useState(null);
   // Collapsed by default; the key is new so that default reaches everyone once.
   const [open, setOpen] = useState(() => readPref('byteView.open', false));
   // A DDS topic travels as CDR, not as the IRS layout `encodePayload`
@@ -117,7 +104,15 @@ function ByteScope({ schema, payload, children }) {
     () => (byteView ? encodePayload(schema.fields ?? [], payload ?? {}) : { bytes: null, leaves: null }),
     [byteView, schema.fields, payload],
   );
-  const focus = useMemo(() => ({ activePath, setActivePath }), [activePath]);
+  const focus = useMemo(() => ({
+    activePath,
+    light: (path) => {
+      setActivePath(path);
+      if (path !== null) setShown({ path });
+    },
+    picked,
+    setPicked,
+  }), [activePath, picked]);
 
   const toggle = () => {
     writePref('byteView.open', !open);
@@ -132,7 +127,9 @@ function ByteScope({ schema, payload, children }) {
         bytes={bytes}
         leaves={leaves}
         activePath={activePath}
+        shown={shown}
         onHoverPath={setActivePath}
+        onPickPath={(path) => setPicked({ path })}
       />
     </div>
   );
@@ -154,7 +151,7 @@ function ByteScope({ schema, payload, children }) {
 
 export default function Inspector({
   connectionName, selection, peers, destination, peerConnected, onSent, onBehaviour, behaviour,
-  draftKey, drafts, children,
+  draftKey, drafts, split, children,
 }) {
   if (!selection) {
     // The resting state of the app's largest panel. `children` is the link
@@ -184,6 +181,7 @@ export default function Inspector({
       behaviour={behaviour}
       draftKey={draftKey}
       drafts={drafts}
+      split={split}
     />
   ) : (
     <LogDetails key={selection.entry.seq} entry={selection.entry} />
@@ -195,13 +193,15 @@ export default function Inspector({
 /* ------------------------------------------------------------------ */
 function ComposeForm({
   connectionName, opCode, peers, destination, peerConnected, onSent, onBehaviour, behaviour,
-  draftKey, drafts,
+  draftKey, drafts, split,
 }) {
   const [schema, setSchema] = useState(null);
   const [payload, setPayloadState] = useState({});
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(false);
+  // The payload the last Reset wiped, until the next edit.
+  const [beforeReset, setBeforeReset] = useState(null);
 
   // The destination is chosen in the Messages panel, because it selects which
   // messages exist at all -- see MessagesTable's docstring.
@@ -239,6 +239,16 @@ function ComposeForm({
     return () => { cancelled = true; };
   }, [connectionName, opCode, unitName, draftKey]);
 
+  const edit = (next) => {
+    setBeforeReset(null);
+    setPayload(next);
+  };
+
+  const toggleReset = () => {
+    setBeforeReset(beforeReset ? null : payload);
+    setPayload(beforeReset ?? defaultPayload(schema));
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     setBusy(true);
@@ -275,43 +285,47 @@ function ComposeForm({
 
   return (
     <Panel className="min-w-0 flex-1">
-      <PanelHeader title="Compose" icon={FileJson} rank="workspace" />
-
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <ByteScope schema={schema} payload={payload}>
           {({ length, ruler, rulerToggle }) => (
             <>
+              <MessageHeader
+                name={schema.name}
+                // A DDS sample goes to every subscriber, not to one unit.
+                peer={typeof opCode === 'string' ? undefined : unitName}
+                unitCode={schema.unit_code}
+                opCode={opCode}
+                length={length}
+              />
+
               <div className="min-h-0 flex-1 overflow-y-auto p-3">
                 <div className="flex flex-col gap-2.5">
-                  <HeaderBlock
-                    title={schema.name}
-                    doc={schema.doc}
-                    unitCode={schema.unit_code}
-                    opCode={opCode}
-                    length={length}
-                  />
+                  {schema.doc && <p className="text-body text-slate-500">{schema.doc}</p>}
 
                   <div className="flex flex-col rounded-lg border border-slate-800 bg-slate-900/60 p-2">
-                    <FieldList fields={schema.fields} value={payload} onChange={setPayload} />
+                    <FieldList fields={schema.fields} value={payload} onChange={edit} split={split} />
                   </div>
-
-                  {error && (
-                    <div className="flex items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
-                      <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-                      <pre className="min-w-0 whitespace-pre-wrap font-mono text-body text-rose-300">
-                        {error}
-                      </pre>
-                    </div>
-                  )}
                 </div>
               </div>
 
               {ruler}
 
+              {error && (
+                <div
+                  role="alert"
+                  className="mx-3 mb-2 flex max-h-32 shrink-0 items-start gap-2 overflow-y-auto rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5"
+                >
+                  <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
+                  <pre className="min-w-0 whitespace-pre-wrap font-mono text-body text-rose-300">
+                    {error}
+                  </pre>
+                </div>
+              )}
+
               {/* Wraps, because at a narrow window the row used to break the
                   Send button's own label onto two lines. Send leads on the
-                  left; Reset wipes the draft with no undo, so it sits apart at
-                  the far end as a ghost. */}
+                  left; Reset wipes the draft, so it sits apart at the far end
+                  as a ghost. */}
               <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-800 bg-slate-900 px-3 py-2">
                 {/* "Send", not "Send Message": the panel is already called
                     Compose and the message is named at the top of it. */}
@@ -353,9 +367,9 @@ function ComposeForm({
                   <Button
                     variant="ghost"
                     icon={RotateCcw}
-                    onClick={() => setPayload(defaultPayload(schema))}
+                    onClick={toggleReset}
                   >
-                    Reset
+                    {beforeReset ? 'Undo reset' : 'Reset'}
                   </Button>
                   {rulerToggle}
                 </div>
@@ -394,49 +408,41 @@ function LogDetails({ entry }) {
 
   // A DDS route key is a topic name; an IRS one is an opcode int.
   const isDds = typeof entry.op_code === 'string';
-  const peerFact = <HeaderFact label={isSent ? 'Destination' : 'Source'} value={entry.peer_name} />;
-  const time = (
-    <span className="tnum font-mono text-meta text-slate-500">{formatTime(entry.timestamp)}</span>
-  );
-
   const header = (length) => (
-    <HeaderBlock
-      title={entry.message_name}
-      peer={peerFact}
-      doc={schema?.doc}
+    <MessageHeader
+      name={entry.message_name}
+      peer={entry.peer_name}
+      received={!isSent}
       unitCode={entry.unit_code}
       opCode={entry.op_code}
       length={length}
-      aside={time}
+      connection={isDds ? entry.connection_name : undefined}
     >
-      {isDds && (
-        <HeaderFact label="Connection" value={entry.connection_name} className="!text-slate-300" />
-      )}
-    </HeaderBlock>
+      <span className="tnum font-mono text-meta text-slate-500">{formatTime(entry.timestamp)}</span>
+      <Badge tone={isSent ? 'sky' : 'emerald'}>
+        {isSent ? <ArrowUpRight size={10} /> : <ArrowDownLeft size={10} />}
+        {isSent ? 'sent' : 'received'}
+      </Badge>
+    </MessageHeader>
+  );
+
+  const error = entry.error && (
+    <div className="m-3 mb-0 flex shrink-0 items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
+      <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
+      <span className="font-mono text-body text-rose-300">{entry.error}</span>
+    </div>
   );
 
   return (
     <Panel className="min-w-0 flex-1">
-      <PanelHeader title="Inspector" icon={FileJson} rank="workspace">
-        <Badge tone={isSent ? 'sky' : 'emerald'}>
-          {isSent ? <ArrowUpRight size={10} /> : <ArrowDownLeft size={10} />}
-          {isSent ? 'sent' : 'received'}
-        </Badge>
-      </PanelHeader>
-
-      {entry.error && (
-        <div className="m-3 mb-0 flex shrink-0 items-start gap-2 rounded-lg border border-rose-900/60 bg-rose-950/30 p-2.5">
-          <AlertCircle size={14} className="mt-px shrink-0 text-rose-400" />
-          <span className="font-mono text-body text-rose-300">{entry.error}</span>
-        </div>
-      )}
-
       {schema && entry.payload ? (
         <ByteScope schema={schema} payload={entry.payload}>
           {({ length, ruler, rulerToggle }) => (
             <>
+              {header(length)}
+              {error}
               <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
-                {header(length)}
+                {schema.doc && <p className="text-body text-slate-500">{schema.doc}</p>}
                 <div className="shrink-0 rounded-lg border border-slate-800 bg-slate-900/60 p-2">
                   <FieldList
                     fields={schema.fields}
@@ -456,12 +462,15 @@ function LogDetails({ entry }) {
           )}
         </ByteScope>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+        <>
           {header(null)}
-          <pre className="shrink-0 overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3 font-mono text-body text-slate-300">
-            {JSON.stringify(entry.payload, null, 2)}
-          </pre>
-        </div>
+          {error}
+          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+            <pre className="shrink-0 overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/60 p-3 font-mono text-body text-slate-300">
+              {JSON.stringify(entry.payload, null, 2)}
+            </pre>
+          </div>
+        </>
       )}
     </Panel>
   );

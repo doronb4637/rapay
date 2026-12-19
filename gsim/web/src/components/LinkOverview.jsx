@@ -20,6 +20,10 @@ import React from 'react';
 import { Cable, ChevronDown, ChevronUp, Radio, Share2 } from 'lucide-react';
 import { Badge, EmptyState, IconButton, Panel, PanelHeader, StatusDot, cx, sideLabel } from './ui';
 import { formatTime, hex, hexTitle } from '../lib/format';
+import { api } from '../api';
+
+/** How often a running DDS unit's topic counts are re-read; discovery has no push to the UI. */
+const ENDPOINTS_POLL_MS = 1000;
 
 /** The most recent entry involving one peer, in one direction. Entries are
  *  ordered by `seq`, so the last match is the newest. `peer_name`, not
@@ -133,11 +137,13 @@ export default function LinkOverview({ connection, sent, received, onPickPeer, f
               ) : (
                 <Fact label="Side" value={sideLabel(connection.protocol, connection.side)} />
               )}
-              <Fact
-                label="Our unitCode"
-                value={hex(connection.unit_code, 2)}
-                title={hexTitle(connection.unit_code, 'unitCode')}
-              />
+              {!connection.dds && (
+                <Fact
+                  label="Our unitCode"
+                  value={hex(connection.unit_code, 2)}
+                  title={hexTitle(connection.unit_code, 'unitCode')}
+                />
+              )}
               {config.local_ip && <Fact label="Local IP" value={config.local_ip} />}
               {isMulticast && config.ip && <Fact label="Group" value={config.ip} />}
             </dl>
@@ -148,8 +154,13 @@ export default function LinkOverview({ connection, sent, received, onPickPeer, f
             )}
           </div>
 
+          {connection.dds && connection.running && <DdsTopicCounts connectionName={connection.name} />}
+
           {/* One card per link. Clicking one aims the Messages panel at it, so
-              this view is a way IN to composing rather than a dead end. */}
+              this view is a way IN to composing rather than a dead end. A DDS
+              unit shows its topics instead: its peers are Interface sides. */}
+          {!connection.dds && (
+          <>
           <div className="flex flex-col gap-2">
             {peers.map((peer) => {
               const live = activeUnits.includes(peer.name);
@@ -218,9 +229,51 @@ export default function LinkOverview({ connection, sent, received, onPickPeer, f
             <Radio size={11} />
             Last seen is taken from the console's current window, not a lifetime total.
           </p>
+          </>
+          )}
         </div>
       </div>
     </Panel>
+  );
+}
+
+/** Every topic of a running DDS unit with how many remote publishers and
+ *  subscribers discovery sees on it, this unit excluded. */
+function DdsTopicCounts({ connectionName }) {
+  const [topics, setTopics] = React.useState([]);
+
+  React.useEffect(() => {
+    let live = true;
+    const load = () => api.ddsEndpoints(connectionName)
+      .then((rows) => live && setTopics(rows))
+      // A stop racing this poll answers 409; the next state event unmounts us.
+      .catch(() => live && setTopics([]));
+    load();
+    const timer = setInterval(load, ENDPOINTS_POLL_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, [connectionName]);
+
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+      <table className="w-full table-fixed text-left">
+        <thead>
+          <tr className="text-meta font-medium text-slate-500">
+            <th className="pb-1.5 font-medium">Topic</th>
+            <th className="w-24 pb-1.5 text-right font-medium">Publishers</th>
+            <th className="w-24 pb-1.5 text-right font-medium">Subscribers</th>
+          </tr>
+        </thead>
+        <tbody>
+          {topics.map((topic) => (
+            <tr key={topic.op_code} className="border-t border-slate-800/70 text-body">
+              <td className="truncate py-1 font-mono text-slate-200" title={topic.op_code}>{topic.name}</td>
+              <td className="tnum py-1 text-right font-mono text-slate-300">{topic.publishers}</td>
+              <td className="tnum py-1 text-right font-mono text-slate-300">{topic.subscribers}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

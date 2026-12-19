@@ -11,7 +11,7 @@
  * simulator console.
  *
  * Putting both halves on screen is not the same as connecting them, though, so
- * hovering a row also DIMS everything in the other pane that could not be its
+ * hovering a row also HIGHLIGHTS the rows in the other pane that could be its
  * counterpart -- see `counterpartOf`. That is the cheap half of pairing: it
  * needs no server support and no correlation id, and it answers the question
  * the two panes exist to answer.
@@ -36,7 +36,7 @@ export default function Console({
   sent, received, selected, onSelect, onClear, filters = [], onOpenFilters, showDeltas, style,
 }) {
   // Which entry the pointer is on, wherever it is. Shared across both panes so
-  // one can dim against the other; held here because neither pane owns it.
+  // one can highlight against the other; held here because neither pane owns it.
   const [hovered, setHovered] = useState(null);
   // Sent pane height in px; null is the even split. Traffic is often one-way,
   // so a fixed half left one pane mostly empty.
@@ -122,7 +122,7 @@ const SPLIT_MIN = 80;
  * acknowledgement routinely share an opcode in this project's layouts, which is
  * exactly the case worth lighting up.
  *
- * Used only to DIM the rows that cannot be related, never to hide them: this is
+ * Used only to highlight the rows that can be related, never to hide the rest: this is
  * a hint about where to look, not a filter.
  */
 function counterpartOf(entry, other) {
@@ -183,8 +183,8 @@ function LogPane({
   // than evicted by the view limit. Without this the snapshot outlives the
   // clear and the pane keeps showing rows the server has already forgotten:
   // "Clear did nothing", the exact failure the server-side clear exists to
-  // avoid. Clear is reached from the pane's own context menu, so the pointer is
-  // inside -- the pane is always held at that moment.
+  // avoid. Clear is also reached from the pane's context menu, where the pointer is
+  // inside and the pane is always held.
   useEffect(() => {
     if (frozen && liveCeiling < frozenCeiling) setFrozen(null);
   }, [liveCeiling, frozenCeiling, frozen]);
@@ -252,7 +252,7 @@ function LogPane({
     },
   ];
 
-  // Whether the OTHER pane is being pointed at. Only then is dimming meaningful
+  // Whether the OTHER pane is being pointed at. Only then is matching meaningful
   // -- inside one's own pane every row is trivially "related".
   const pairing = hovered && hovered.direction !== direction ? hovered : null;
 
@@ -328,6 +328,13 @@ function LogPane({
               className={armedFilters.length ? '!text-amber-400' : undefined}
             />
           )}
+          <IconButton
+            icon={Trash2}
+            title={`Clear ${title}`}
+            variant="danger"
+            disabled={entries.length === 0}
+            onClick={() => onClear?.(direction)}
+          />
         </div>
       </header>
 
@@ -392,7 +399,7 @@ function LogPane({
                   showConnection={index === 0 || visible[index - 1].connection_name !== entry.connection_name}
                   showDelta={showDeltas}
                   delta={index === 0 ? null : formatDelta(entry.timestamp, visible[index - 1].timestamp)}
-                  dimmed={pairing !== null && !counterpartOf(pairing, entry)}
+                  matched={pairing !== null && counterpartOf(pairing, entry)}
                   onSelect={() => onSelect(entry)}
                   onHover={onHover}
                   onHide={() => setHidden((current) => new Set(current).add(entry.op_code))}
@@ -407,7 +414,7 @@ function LogPane({
 }
 
 function LogRow({
-  entry, tone, isSelected, showConnection, showDelta, delta, dimmed, onSelect, onHover, onHide,
+  entry, tone, isSelected, showConnection, showDelta, delta, matched, onSelect, onHover, onHide,
 }) {
   const isSent = tone === 'sky';
 
@@ -417,7 +424,7 @@ function LogRow({
       onMouseEnter={() => onHover?.(entry)}
       className={cx(
         'group animate-row-in flex cursor-pointer items-center gap-2 px-2 py-1',
-        'border-l-2 transition-[background-color,border-color,opacity] duration-100',
+        'border-l-2 transition-[background-color,border-color] duration-100',
         // The selected row used to take a sky border whatever pane it was in,
         // so selecting a RECEIVED message recoloured it to the sent hue at
         // exactly the moment it was most prominent. Selection now borrows the
@@ -429,8 +436,8 @@ function LogRow({
           : cx(
               'border-l-transparent hover:bg-slate-800/50',
               isSent ? 'hover:border-l-sky-500/40' : 'hover:border-l-emerald-500/40',
+              matched && (isSent ? 'bg-sky-500/15' : 'bg-emerald-500/15'),
             ),
-        dimmed && 'opacity-30',
       )}
     >
       <span className="tnum shrink-0 font-mono text-meta text-slate-600">
@@ -448,8 +455,9 @@ function LogRow({
 
       {/* Which GSim connection owns this entry -- needed now the console spans
           every connection rather than just the selected one, but only worth
-          printing where it changes. */}
-      {showConnection && (
+          printing where it changes. Never for DDS (a topic-name op_code): its
+          rows already show the connection's name as `unit_name`. */}
+      {showConnection && typeof entry.op_code !== 'string' && (
         <span className="shrink-0 truncate font-mono text-meta text-slate-500">
           {entry.connection_name}
         </span>

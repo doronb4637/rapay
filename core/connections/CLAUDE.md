@@ -82,12 +82,14 @@ Modular, JSON-configured connection library (TCP, UDP, Multicast, RTI Connext DD
 
 ### DDS connection
 - A node is one unit of a generated DDS Interface; the JSON names `protocol`, `unit` and `dds_interface`. Interface vocabulary and sender rules: `core/DDS/CLAUDE.md`.
+- IDL mode: `dds_idl` (a pyIdl file or a list of them) replaces `unit` + `dds_interface`; topics are its `C_*` classes picked by `use_topics` and/or `publish()`/`subscribe()` before `start()` (`dds_config.resolve_idl`, `add_topics`). No unit code, no peers, routes keyed `(None, topic)`. `ConnectionManager.create_dds` is the typed `create`. README §9.
 - `dds_config.resolve_unit` (via `_from_dds_json`) derives unit code, peers and `TopicSpec`s at load. `config.dds` holds them; `side`/`ip`/`local_ip` are `None`. A DDS config naming any key it does not read is refused, never silently ignored.
 - A topic has ONE receive route, keyed `(first-listed publisher's unit_code, topic_name)` whatever side published the sample: one subscription hears every publisher, `unit_name` is never required to subscribe, and a named side must publish the topic. An int selector on DDS is a `TypeError`.
 - Defaults are absolute constants in `dds_config`: `DEFAULT_DOMAIN_ID`, `DEFAULT_QOS_FILE`, `DEFAULT_LICENSE_FILE`. `domain_id`, `qos_file`, `qos_profile` override. The license is exported as `RTI_LICENSE_FILE` at the top of `dds.py` before `rti` is imported, only if the file exists and the env var is unset.
 - QoS applies at construction; RxO mismatch fails silently. Use `_qos_for(entity, topic)` (`set_topic_*_qos`/`get_topic_*_qos`), never the profile-only accessors that ignore `topic_filter`.
-- Sender attribution never uses the payload: each sample is dispatched once, on its topic's one route; the real sender is the application's to read off the sample. No self-reception filter: our own writes on a topic we also subscribe are delivered like any other. `_validate_route`/`_do_send` raise on our own mismatch.
+- Sender attribution never uses the payload: each sample is dispatched once, on its topic's one route; the real sender is the application's to read off the sample. A unit never receives its own samples: `_do_start` makes the participant ignore itself, so match counts are remote-only (`_topic_matched`, `wait_for_subscribers`). `_validate_route`/`_do_send` raise on our own mismatch.
 - `can_send`/`can_receive` are unions over topic directions. `_do_send` writes the typed sample exactly as given.
+- `DdsConnection.participant` is the public way into DDS work core does not wrap. `_do_start` looks up the two builtin discovery readers right after creating the participant: a builtin reader holds only what discovery reports after its first lookup.
 - Teardown: cancel read loops first, then one `participant.close()`. `import rti.asyncio` is required (it patches `take_data_async`); `rti.asyncio.close()` runs only for the last live `DdsConnection`.
 
 ## Code Style & Constraints
@@ -96,6 +98,7 @@ Modular, JSON-configured connection library (TCP, UDP, Multicast, RTI Connext DD
 - `logger.exception` is reserved for faults that should not happen; normal peer disconnects log at INFO.
 - Every async task goes through `self._track()` so one sweep tears everything down.
 - Keep the public API synchronous end to end.
+- Core is a general connection library, not a service for one caller. Never add a method that answers one application's question (e.g. counting a topic's publishers for GSim). If a caller cannot do something, expose general access to what core already owns (the DDS `participant`, its entities) and let the caller build its feature on top.
 
 ## Reference Codebases
 
@@ -103,4 +106,4 @@ Modular, JSON-configured connection library (TCP, UDP, Multicast, RTI Connext DD
 - Handlers: `core/connections/handlers.py`, `core/tests/test_handlers.py`, `core/tests/test_on_connect.py`.
 - Receive/trigger patterns: `core/tests/test_dispatch.py`, `core/tests/test_tcp.py`. Periodic sending: `core/tests/test_periodic.py`. Composites: `core/tests/test_composite.py`.
 - Interfaces and signatures: `core/IRS/irs_parser.py`, `core/connections/base.py`, `core/tests/test_interface.py`.
-- DDS: `core/tests/test_dds.py`, `core/DDS/Interfaces/example_interface.py`.
+- DDS: `core/tests/test_dds.py`, `core/DDS/Interfaces/Radar_PSM.py`.

@@ -4,7 +4,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 
 ## Core Commands
 
-- Desktop app (free loopback port, PyWebView window): `.venv/Scripts/python.exe -m gsim`.
+- Desktop app (port 8766, or a free one if taken; PyWebView window): `.venv/Scripts/python.exe -m gsim`.
 - Headless API (docs at `http://127.0.0.1:8765/docs`): `.venv/Scripts/python.exe -m gsim --server`.
 - UI dev server with hot reload (proxies `/api` and `/ws` to :8765, see `gsim/web/vite.config.js`): `cd gsim/web && npm install && npm run dev`.
 - Production UI bundle (served at `/` from `gsim/web/ui_dist` when present): `cd gsim/web && npm run build`.
@@ -18,7 +18,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 
 ### The one rule: `core/` is never modified
 - No edits, monkey-patches or reaching into private attributes (e.g. `ConnectionManager._connections`). If `core` genuinely needs a change, ask the user first.
-- Six authorised exceptions so far, none a precedent: per-link namespaced IRS layouts; the global-registry removal (`@Definition`, per-connection `Interface`, `Connection.interface_for`); `core/IRS/_alias.py`; `fill()` and codec fixes (`core/IRS/{core,fields,bitfields}.py`, `core/tests/test_irs_fill.py`); `tools.general` loading a structures path from the path given; the ~1000-byte `SensorReport` example topic (`core/DDS/idl_types/Example/example_topics.py`, `example_interface.py`, `core/tests/test_dds.py`).
+- Eight authorised exceptions so far, none a precedent: per-link namespaced IRS layouts; the global-registry removal (`@Definition`, per-connection `Interface`, `Connection.interface_for`); `core/IRS/_alias.py`; `fill()` and codec fixes (`core/IRS/{core,fields,bitfields}.py`, `core/tests/test_irs_fill.py`); `tools.general` loading a structures path from the path given; the ~1000-byte `SensorReport` example topic (`core/DDS/idl_types/Example/example_topics.py`, `example_interface.py`, `core/tests/test_dds.py`); a DDS participant ignoring itself, so a unit never receives its own samples (`core/connections/dds.py`); the public `DdsConnection.participant`, with its builtin discovery readers looked up at start (`core/connections/dds.py`, `core/tests/test_dds.py`).
 - All `core` imports live in `gsim/core_gateway/`. `gsim/api/` and `gsim/web/` call only its public functions (`get_runtime()`, `list_messages()`, `message_schema()`, `build_payload()`, ...).
 - GSim may import `eventgen` (it hosts it in-process), only from `core_gateway/`; `eventgen` never imports `gsim`. `core_gateway/units.py` is the one module that drives it, plus `eventgen.core_gateway.timing`, which GSim shares so one process holds one copy of its process-wide clock knobs.
 - `core_gateway/bootstrap.py` is imported first and puts the repo root (not `core/`) on `sys.path`. `CORE_ROOT` is only a filesystem path for `CONFIGS_DIR`.
@@ -44,6 +44,9 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - `ConnectionRecord` is the protocol seam: routes and the send path call `outgoing`/`incoming`/`outgoing_schema`/`incoming_schema`/`prepare`/`parse_route` and never branch on protocol. Unit code and peers are read from core's parsed config, never the raw dict (a DDS config names neither).
 - `core_gateway/dds.py` is the only GSim module that touches `rti`, and only lazily. Schemas come from `type_support.dynamic_type` (bounds and dimensions live only there); samples go through Connext's JSON codec, so dataclass defaults own absence. Compare `TypeKind`s with `==`: it is unhashable and `in` returns False.
 - DDS schemas add `string` and `bool` kinds, mark sequences `sequence: true`, and set `byte_view: false` (CDR is not the IRS layout the byte ruler mirrors). A DDS log entry's `namespace` is its Interface path.
+- A `sequence<char>` (e.g. `T_ShortString`; Connext folds the alias away) is a `string` node with `chars: true`: `_prepare` splits it into Connext's one-char JSON list and `sample_to_dict` joins it back, so payloads, filters and mappings see text.
+- IDL mode (`dds_idl` + `use_topics`, no Interface): core has no units, so `ConnectionRecord` shows one pseudo-peer `dds.IDL_PEER` (`"any"`, unit code 0) and `core_unit()` maps it back to core's `None`; no on-connect handlers. Its log `namespace` is `idl:<files>`. The modal always saves an explicit `use_topics` map, leaving out topics with both switches off; `GET /api/dds/topics` feeds the Topics window (`DdsTopicsModal.jsx`).
+- A DDS connection's Links box shows no peer cards and no unitCode: while running it lists every topic with its remote publisher/subscriber counts (`GET /api/connections/{name}/dds/endpoints`, polled each second; discovery has no push). `dds.remote_endpoints` counts them from core's `participant` discovery readers. The sidebar's Connected units footer is hidden for DDS.
 - `DdsConnectionCreate.to_core_config` omits `domain_id`/`qos_file` equal to core's defaults, so a saved session does not pin one install's absolute QoS path.
 
 ### Runtime
@@ -51,7 +54,8 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - Receive handlers: one callback per `(peer, opcode)`, closing over the peer's configured name (core's callback has no route context). Behaviour dispatch happens before `_log` and regardless of filters.
 - An echo timeout makes core forget that peer's receive callbacks (`RouteTable.drop_unit`) and keep its on-connect callback, so the connect callback restores them (`_install_peer_receive_handlers(restoring=True)`), skipping any still registered: replacing a live one would open a gap in which a message has no owner. Without it a reconnected peer is received into nothing until Stop/Start.
 - A running DDS connection's `as_dict()` lists every peer in `active_units`: DDS publishes whether or not a reader has matched, so the UI (dots, Send button) never waits for discovery. Behaviours' `on_connect` still reads core's real `active_units`.
-- DDS has one receive route per topic in core, whichever side published, so `dds.incoming` lists a topic only under its first-listed publisher. Handlers, filters and `on_received` behaviours therefore get one route per topic, and a received row's `unit_name` is that side, not the real sender (read `A_sourceID` for that).
+- DDS has one receive route per topic in core, whichever side published, so `dds.incoming` lists a topic only under its first-listed publisher. Handlers, filters and `on_received` behaviours therefore get one route per topic and key it by that side. A received DDS row shows the RECEIVING connection's name as `unit_name` (DDS names no sender; read `A_sourceID` for that) and keeps the route side in `peer_name`.
+- `auto_attributes` (`api.models.AutoAttributes`, the modal's Auto attributes tab) is a GSim-only key of a DDS config: saved with it, removed by `runtime.create` before core sees it. `runtime.sender` fills a blank (all-zero) `A_sourceID` with its `source_id` and, when `stamp_time` (default true), a 0,0 `A_timeOfDataGeneration` with the time of each fire. A value the form sets wins. 321 of the 322 PSM topics carry both fields.
 - `LogEntry.payload` is always `to_dict()` in both directions. `LogEntry.unit_code` is the sending unit's code (ours on send, the peer's on receive); Inspector fetches schemas by it.
 - Both console panes are process-wide, ordered by one global `seq`, with a `connection_name` per row. Per-connection scoping would hide half of every exchange.
 - Clearing is server-side (`DELETE /api/logs/{direction}`), never resets `seq`, and the clicking client clears from the response. `App.refillLogs()` also runs on every reconnect snapshot.
@@ -64,7 +68,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 - `index.html` is served `no-store` (`_WebFiles` in `api/app.py`) so a stale shell cannot pin old asset hashes.
 
 ### API contract
-- `ConnectionCreate` is a union discriminated on `protocol`: `IrsConnectionCreate` (tcp/udp/multicast) or `DdsConnectionCreate` (`dds_interface`, `unit`, optional `domain_id`/`qos_file`/`qos_profile`).
+- `ConnectionCreate` is a union discriminated on `protocol`: `IrsConnectionCreate` (tcp/udp/multicast) or `DdsConnectionCreate` (`dds_interface` + `unit`, or `dds_idl` + `use_topics`; optional `domain_id`/`qos_file`).
 - `IrsConnectionCreate.structures` is `min_length=1` (core requires it too and checks peer names/codes against it; the API edge gives the modal field-level errors). `_check_consistency` front-runs duplicate peer unit codes and an invalid `side` for the protocol.
 - `to_core_config()` always passes a dict to `ConnectionManager.create()`, never a config name string.
 - Create/edit modal narrows core on purpose: remote IP hidden for listening endpoints (pinned to `"0.0.0.0"`; Multicast keeps it as the group address), `Structures` always on the peer except multicast, and per-peer echo fields are explicit on `PeerSpec`.
@@ -103,13 +107,14 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 
 ### Frontend
 - `FieldRenderer.jsx` is recursive and composes via `value` + `onChange(next)`, so form state is already the payload dict. Design tokens live only in `components/ui.jsx`.
-- Light mode is the single `:root[data-theme='light']` block in `styles.css`. Any accent class at a colour step that block does not define silently falls through to Tailwind's value, so check contrast.
+- Three themes, each one `:root` block in `styles.css`: default navy (no `data-theme`), dark (`graphite`) and `light`. `index.html` repeats each ground colour for first paint. Any accent class at a colour step a block does not define silently falls through to Tailwind's value, so check contrast.
 - Console auto-scroll keys on the newest entry's `seq`, never on `entries.length`, and the scroller sets `overflow-anchor: none`.
 - `scalarError`/`countInvalid` (`lib/schema.js`) flag a bad number as it is typed and disable Send and Behaviour; unparseable text is held as `NaN`. The server still validates every payload.
 - Growable arrays are capped by `maxArrayItems` (`lib/schema.js`) to what the sibling counter can hold. Compose drafts live in a ref `Map` in `App` so they survive remounts.
 - `ContextMenu` dismisses by containment check, not capture-phase racing. Test UI actions with real `mousedown -> mouseup -> click`, not `element.click()`.
 
 ### Packaging (frozen app and MSI)
+- UI preferences live in the window's `localStorage`, which is keyed by port: the desktop app needs its fixed `DESKTOP_PORT` and `paths.WEBVIEW_DIR` to keep them. A second window on a fallback port starts from defaults.
 - `GSim.spec` `datas` and `gsim/paths.py` are one contract: every read-only directory under `BUNDLE_ROOT` must be copied at the same relative path. Edit them together.
 - `core` ships as data as well as being imported (`bootstrap.py` checks `CORE_ROOT`; structures load from real `.py` files). Structures files are not shipped, seeded or owned by GSim.
 - A windowed build has no `sys.stdout`/`sys.stderr`; `__main__._attach_streams` points them at `%LOCALAPPDATA%\GSim\logs\gsim.log`. Set `GSIM_BUILD_CONSOLE=1` for a console build.
@@ -119,6 +124,7 @@ GSim (Generic Simulator): FastAPI + WebSocket API and a React/Tailwind desktop U
 ## Code Style & Constraints
 
 - Follow the root conventions. Beyond them: keep GSim stricter than core only in `api/models.py`.
+- UI changes: do exactly what the user asked and nothing more. No unrequested buttons, fields, labels, tooltips, panels, styling, layout or behaviour changes. If something extra seems worth adding, ask the user first and add it only on a clear yes.
 - Facts about `core` behaviour must be verified against real code; re-verify a stale claim against the real encoder before trusting a comment.
 - Never add a second copy of `core`'s defaulting rules; call `fill()`.
 - Keep route handlers that touch `core` as plain `def`.

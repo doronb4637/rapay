@@ -17,7 +17,7 @@
  * of it would be worse than omitting it: the strip shows the payload, which is
  * exactly the thing the form controls.
  */
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { hexByte } from '../lib/bytes';
 import { cx } from './ui';
 
@@ -25,7 +25,21 @@ import { cx } from './ui';
  *  reading every offset label. */
 const GROUP = 10;
 
-export default function ByteRuler({ bytes, leaves, activePath, onHoverPath }) {
+export default function ByteRuler({ bytes, leaves, activePath, shown, onHoverPath, onPickPath }) {
+  const stripRef = useRef(null);
+
+  // `shown` is the field last pointed at in the form, never a byte hovered here:
+  // that would move the strip from under the pointer.
+  useEffect(() => {
+    const leaf = leaves.find((item) => item.path === shown?.path);
+    if (!leaf || leaf.size === 0) return;
+    const cells = stripRef.current.children;
+    // Last then first, so a field wider than the strip shows its start.
+    for (const index of [leaf.offset + leaf.size - 1, leaf.offset]) {
+      cells[index].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [shown]);
+
   if (!bytes || bytes.length === 0) {
     return (
       <p className="font-mono text-meta text-slate-500">
@@ -48,7 +62,7 @@ export default function ByteRuler({ bytes, leaves, activePath, onHoverPath }) {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="overflow-x-auto pb-1">
-        <div className="flex min-w-max gap-px">
+        <div ref={stripRef} className="flex min-w-max gap-px">
           {Array.from(bytes).map((byte, index) => {
             const leaf = owner[index];
             const on = active !== null && leaf === active;
@@ -60,6 +74,7 @@ export default function ByteRuler({ bytes, leaves, activePath, onHoverPath }) {
                 tabIndex={-1}
                 onMouseEnter={() => onHoverPath?.(leaf ? leaf.path : null)}
                 onMouseLeave={() => onHoverPath?.(null)}
+                onClick={() => leaf && onPickPath?.(leaf.path)}
                 title={leaf ? `${leaf.path} — byte ${index}` : `byte ${index}`}
                 className={cx(
                   'tnum w-[26px] shrink-0 rounded-[3px] px-0 py-0.5 text-center font-mono',

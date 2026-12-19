@@ -6,7 +6,7 @@ to call for a deterministic teardown of everything it owns.
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from core.tools.file_functions import read_unit_config
 
@@ -14,6 +14,9 @@ from .base import Connection, Unit
 from .composite import CompositeUnit
 from .config import ConnectionConfig, TransportProtocol
 from .handlers import UnitHandler, install_handler
+
+if TYPE_CHECKING:  # dds.py imports rti, which is optional
+    from .dds import DdsConnection
 
 logger = logging.getLogger("connmgr.manager")
 
@@ -82,6 +85,30 @@ class ConnectionManager:
             install_handler(connection, handler_class)
         self._connections[name] = connection
         return connection
+
+    def create_dds(
+        self, name: str, config: UnitConfigSource,
+        handler_class: type[UnitHandler] | None = None,
+    ) -> DdsConnection:
+        """`create` for a `"protocol": "dds"` config, typed as the `DdsConnection`
+        it returns, so `publish`, `subscribe` and `wait_for_subscribers` are
+        visible to the IDE:
+
+            radar = manager.create_dds("radar", {"protocol": "dds", "dds_idl": "core.DDS.pyIdl.Radar_PSM"})
+            radar.subscribe(C_Radar_Status)
+
+        Raises `ValueError` for a config of any other protocol (nothing is
+        registered then), and whatever `create` raises.
+        """
+        self._check_name_free(name)
+        connection = self._build(config)
+        if connection.config.protocol is not TransportProtocol.DDS:
+            raise ValueError(
+                f"create_dds needs a 'dds' config, got protocol {connection.config.protocol.value!r}; use create()")
+        if handler_class is not None:
+            install_handler(connection, handler_class)
+        self._connections[name] = connection
+        return connection  # type: ignore[return-value]
 
     def create_composite(
         self, name: str, members: dict[str, UnitConfigSource],

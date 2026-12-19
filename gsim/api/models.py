@@ -26,6 +26,7 @@ from gsim.core_gateway import (
     BEHAVIOUR_MAX_DELAY_MS,
     BEHAVIOUR_MODES,
     BEHAVIOUR_TRIGGERS,
+    AUTO_ATTRIBUTES,
     dds_defaults,
 )
 
@@ -239,12 +240,38 @@ class IrsConnectionCreate(BaseModel):
         return config
 
 
+class SourceId(BaseModel):
+    """The `A_sourceID` (`T_Identifier`) GSim puts on a sent sample whose own is all zero."""
+    model_config = ConfigDict(extra="forbid")
+
+    A_platformId: int = Field(default=0, ge=-(1 << 31), le=(1 << 31) - 1)
+    A_systemId: int = Field(default=0, ge=-(1 << 15), le=(1 << 15) - 1)
+    A_moduleId: int = Field(default=0, ge=-(1 << 15), le=(1 << 15) - 1)
+
+
+class AutoAttributes(BaseModel):
+    """GSim-only fields stamped onto every DDS sample a connection sends.
+
+    `stamp_time`: a sample whose `A_timeOfDataGeneration` is 0,0 is sent with
+    the current time. `source_id`: a sample whose `A_sourceID` is all zero is
+    sent with this one. A value the form sets itself always wins. Saved in the
+    connection's config; `runtime.create` removes it before core sees it.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    stamp_time: bool = True
+    source_id: SourceId = Field(default_factory=SourceId)
+
+
 class DdsConnectionCreate(BaseModel):
-    """A DDS node: ONE unit of a generated DDS Interface.
+    """A DDS node: ONE unit of a generated DDS Interface (`dds_interface` +
+    `unit`), or a unit with no Interface (`dds_idl` + `use_topics`).
 
     Everything else core derives from the Interface -- our unit code, the peers
     and the topics -- so a DDS config names no side, address, peers or
     structures, and core refuses any of them (`config._refuse_non_dds_keys`).
+    In IDL mode the topics are the pyIdl files' `C_*` classes that `use_topics`
+    picks: {class name: "publish" | "subscribe" | "both"}.
     """
     model_config = ConfigDict(extra="forbid")
 
@@ -253,19 +280,39 @@ class DdsConnectionCreate(BaseModel):
         description=f"Identifies this connection everywhere; {CONNECTION_NAME_HELP}.",
     )
     protocol: Literal["dds"]
-    dds_interface: str = Field(min_length=1, description="Path to the generated DDS Interface .py.")
-    unit: str = Field(min_length=1, description="Which DdsUnit of the Interface this node is.")
+    dds_interface: str | None = Field(default=None, description="Path to the generated DDS Interface .py.")
+    unit: str | None = Field(default=None, description="Which DdsUnit of the Interface this node is.")
+    dds_idl: list[str] | None = Field(default=None, description="Paths to the pyIdl topic files, instead of an Interface.")
+    use_topics: dict[str, Literal["publish", "subscribe", "both"]] | None = None
     domain_id: int | None = Field(default=None, ge=0)
     qos_file: str | None = None
-    qos_profile: str | None = None
+    auto_attributes: AutoAttributes = Field(default_factory=AutoAttributes)
     autostart: bool = True
 
     @field_validator("dds_interface", "unit", mode="before")
     @classmethod
     def _strip(cls, value: Any) -> Any:
-        return value.strip() if isinstance(value, str) else value
+        return value.strip() or None if isinstance(value, str) else value
 
-    @field_validator("qos_file", "qos_profile", mode="before")
+    @model_validator(mode="after")
+    def _one_mode(self) -> "DdsConnectionCreate":
+        """Interface mode or IDL mode, each complete; core enforces the rest."""
+        if self.dds_idl is None:
+            if not self.dds_interface or not self.unit:
+                raise ValueError("a DDS connection needs dds_interface and unit, or dds_idl")
+            if self.use_topics is not None:
+                raise ValueError("use_topics needs dds_idl")
+            return self
+        if self.dds_interface or self.unit:
+            raise ValueError("dds_idl replaces dds_interface and unit: give one or the other")
+        self.dds_idl = [file.strip() for file in self.dds_idl if file.strip()]
+        if not self.dds_idl:
+            raise ValueError("dds_idl names no pyIdl file")
+        if not self.use_topics:
+            raise ValueError("Pick at least one topic to publish or subscribe")
+        return self
+
+    @field_validator("qos_file", mode="before")
     @classmethod
     def _blank_is_default(cls, value: Any) -> Any:
         """A blank optional field means "core's default", not an empty string."""
@@ -274,20 +321,22 @@ class DdsConnectionCreate(BaseModel):
         return value
 
     def to_core_config(self) -> dict[str, Any]:
-        """Only the keys core reads for DDS. `domain_id`/`qos_file` are left
-        out when they equal core's defaults, so a saved session does not pin
-        one install's absolute QoS path into every other machine it is loaded
-        on."""
+        """The keys core reads for DDS, plus GSim's own `auto_attributes`.
+        `domain_id`/`qos_file` are left out when they equal core's defaults, so
+        a saved session does not pin one install's absolute QoS path into every
+        other machine it is loaded on."""
         defaults = dds_defaults()
-        config: dict[str, Any] = {
-            "protocol": "dds", "unit": self.unit, "dds_interface": self.dds_interface,
-        }
+        if self.dds_idl is None:
+            config: dict[str, Any] = {
+                "protocol": "dds", "unit": self.unit, "dds_interface": self.dds_interface,
+            }
+        else:
+            config = {"protocol": "dds", "dds_idl": self.dds_idl, "use_topics": self.use_topics}
         if self.domain_id is not None and self.domain_id != defaults["domain_id"]:
             config["domain_id"] = self.domain_id
         if self.qos_file and Path(self.qos_file).resolve() != Path(defaults["qos_file"]).resolve():
             config["qos_file"] = self.qos_file
-        if self.qos_profile:
-            config["qos_profile"] = self.qos_profile
+        config[AUTO_ATTRIBUTES] = self.auto_attributes.model_dump()
         return config
 
 
